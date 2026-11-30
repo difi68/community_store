@@ -1,17 +1,32 @@
 <?php
-defined('C5_EXECUTE') or die(_("Access Denied."));
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\Product as StoreProduct;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Utilities\Price as StorePrice;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductOption\ProductOption as StoreProductOption;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductOption\ProductOptionItem as StoreProductOptionItem;
+defined('C5_EXECUTE') or die("Access Denied.");
+
+use \Concrete\Core\Support\Facade\Url;
+use \Concrete\Package\CommunityStore\Src\CommunityStore\Utilities\Price;
+use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductOption\ProductOption;
+use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductOption\ProductOptionItem;
+
+$app = \Concrete\Core\Support\Facade\Application::getFacadeApplication();
+$csm = $app->make('cs/helper/multilingual');
+$cartModeClass = '';
+
+if ($cartMode) {
+    $cartModeClass = 'store-cart-modal-' . $cartMode;
+}
+
+
 ?>
-<div class="store-cart-modal clearfix" id="cart-modal">
-    <a href="#" class="store-modal-exit">x</a>
+<div class="store-cart-modal <?= $cartModeClass; ?> clearfix" id="cart-modal">
+    <a href="#" class="store-modal-exit">&times;</a>
     <h3><?= t("Shopping Cart")?></h3>
     <div class="store-cart-page-cart">
-        <?php if (isset($actiondata) and !empty($actiondata)) { ?>
-            <?php if($actiondata['action'] == 'add' && $actiondata['added'] > 0 && !$actiondata['error']) { ?>
-                <p class="alert alert-success"><strong><?= $actiondata['product']['pName']; ?></strong> <?= t('has been added to your cart');?></p>
+        <?php
+        if (isset($actiondata) and !empty($actiondata)) { ?>
+            <?php if($actiondata['action'] == 'add' && $actiondata['added'] > 0 && empty($actiondata['error'])) { ?>
+                <p class="alert alert-success"><?= t(
+                        '%s has been added to your cart',
+                        '<strong>' . h($csm->t($actiondata['product']['pName'], 'productName',  $actiondata['product']['pID'])) . '</strong>'
+                    );?></p>
             <?php } ?>
 
             <?php if( $actiondata['action'] =='update') { ?>
@@ -26,180 +41,220 @@ use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductOption\Pr
                 <p class="alert alert-warning"><?= t('Item removed');?></p>
             <?php } ?>
 
-            <?php if($actiondata['quantity'] != $actiondata['added'] && !$actiondata['error']) { ?>
+            <?php if(isset($actiondata['quantity']) && ($actiondata['quantity'] != $actiondata['added']) && empty($actiondata['error'])) { ?>
                 <p class="alert alert-warning"><?= t('Due to stock levels your quantity has been limited');?></p>
             <?php } ?>
 
-            <?php if($actiondata['error']) { ?>
-                <p class="alert alert-warning"><?= t('An issue has occured adding the product to the cart. You may be missing required information.');?></p>
+            <?php if(!empty($actiondata['error'])) {
+                ?>
+                <p class="alert alert-warning">
+                    <?php
+                    if ($actiondata['errorMsg']){
+                        echo h($actiondata['errorMsg']);
+                    } else {
+                        echo t('An issue has occured adding the product to the cart. You may be missing required information.');
+                    }
+                    ?>
+                </p>
             <?php } ?>
         <?php } ?>
 
-        <input id='cartURL' type='hidden' data-cart-url='<?=\URL::to("/cart/")?>'>
-            <?php
-            if($cart){ ?>
-            <form method="post" action="<?= \URL::to('/cart/');?>" id="store-modal-cart">
-            <table id="cart" class="table table-hover table-condensed" >
-                <thead>
-                <tr>
-                    <th colspan="2" ><?= t('Product'); ?></th>
-                    <th><?= t('Price'); ?></th>
-                    <th><?= t('Quantity'); ?></th>
-                    <th></th>
+        <input id='cartURL' type='hidden' data-cart-url='<?=Url::to("/cart/")?>'>
+        <?php
+        if($cart){ ?>
+            <form method="post" action="<?= Url::to('/cart/');?>" id="store-modal-cart">
+                <?= $token->output('community_store'); ?>
+                <table id="cart" class="table table-hover table-condensed" >
+                    <thead>
+                    <tr>
+                        <th colspan="2" class="ps-0" ><?= t('Product'); ?></th>
+                        <th class="text-right text-end"><?= t('Price'); ?></th>
+                        <th class="text-right text-end"><?= t('Quantity'); ?></th>
 
-                </tr>
-                </thead>
-                <tbody>
+                    </tr>
+                    </thead>
+                    <tbody>
 
-                <?php
-                $i=1;
-                $allowUpdate = false;
-                foreach ($cart as $k=>$cartItem){
+                    <?php
+                    $i=1;
+                    $allowUpdate = false;
+                    foreach ($cart as $k=>$cartItem){
 
+                        $qty = $cartItem['product']['qty'];
+                        $product = $cartItem['product']['object'];
 
-                    $qty = $cartItem['product']['qty'];
-                    $product = $cartItem['product']['object'];
+                        if ($product->allowQuantity()) {
+                            $allowUpdate = true;
+                        }
 
-                    if ($product->allowQuantity()) {
-                        $allowUpdate = true;
-                    }
+                        if($i%2==0){$classes=" striped"; }else{ $classes=""; }
+                        if(is_object($product)){
+                            $productPage = $product->getProductPage();
+                            ?>
 
-                    if($i%2==0){$classes=" striped"; }else{ $classes=""; }
-                    if(is_object($product)){
-                        ?>
+                            <tr class="store-cart-page-cart-list-item <?= $classes?>" data-instance-id="<?= $k?>" data-product-id="<?= $product->getID()?>">
+                                <?php $thumb = $product->getImageThumb(); ?>
+                                <?php if ($thumb) { ?>
+                                <td class="store-cart-list-thumb col-sm-2 col-md-1 ps-0">
+                                    <?php if ($productPage) { ?>
+                                        <a href="<?= URL::to($productPage) ?>">
+                                            <?= $thumb ?>
+                                        </a>
+                                    <?php } else { ?>
+                                        <?= $thumb ?>
+                                    <?php } ?>
+                                </td>
+                                <td class="checkout-cart-product-name col-sm-3 col-md-4 ps-0">
+                                    <?php } else { ?>
+                                <td colspan="2" class="checkout-cart-product-name ps-0">
+                                    <?php } ?>
+                                    <?php if ($productPage) { ?>
+                                        <a href="<?= URL::to($productPage) ?>">
+                                            <?= $csm->t($product->getName(), 'productName', $product->getID()); ?>
+                                        </a>
+                                    <?php } else { ?>
+                                        <?= $csm->t($product->getName(), 'productName', $product->getID()); ?>
+                                    <?php } ?>
 
-                        <tr class="store-cart-page-cart-list-item <?= $classes?>" data-instance-id="<?= $k?>" data-product-id="<?= $product->getID()?>">
-                            <?php $thumb = $product->getImageThumb(); ?>
-                            <?php if ($thumb) { ?>
-                            <td class="cart-list-thumb col-xs-2">
-                                <a href="<?= URL::to(Page::getByID($product->getPageID())) ?>">
-                                    <?= $thumb ?>
-                                </a>
-                            </td>
-                            <td class="checkout-cart-product-name col-xs-5">
-                                <?php } else { ?>
-                            <td colspan="2" class="checkout-cart-product-name">
-                                <?php } ?>
-                                <a href="<?=URL::to(Page::getByID($product->getPageID()))?>">
-                                    <?= $product->getName()?>
-                                </a>
+                                    <?php if($cartItem['productAttributes']){?>
+                                        <div class="store-cart-list-item-attributes">
+                                            <?php foreach($cartItem['productAttributes'] as $optionID => $valID){
 
-                                <?php if($cartItem['productAttributes']){?>
-                                    <div class="store-cart-list-item-attributes">
-                                        <?php foreach($cartItem['productAttributes'] as $groupID => $valID){
+                                                if (substr($optionID, 0, 2) == 'po') {
+                                                    $optionID = str_replace("po", "", $optionID);
+                                                    $optionvalue = ProductOptionItem::getByID($valID);
 
-                                            if (substr($groupID, 0, 2) == 'po') {
-                                                $groupID = str_replace("po", "", $groupID);
-                                                $optionvalue = StoreProductOptionItem::getByID($valID);
-
-                                                if ($optionvalue) {
-                                                    $optionvalue = $optionvalue->getName();
+                                                    if ($optionvalue) {
+                                                        $optionvalue = $optionvalue->getName();
+                                                    }
+                                                } elseif (substr($optionID, 0, 2) == 'pt')  {
+                                                    $optionID = str_replace("pt", "", $optionID);
+                                                    $optionvalue = $valID;
+                                                } elseif (substr($optionID, 0, 2) == 'pa')  {
+                                                    $optionID = str_replace("pa", "", $optionID);
+                                                    $optionvalue = $valID;
+                                                } elseif (substr($optionID, 0, 2) == 'ph')  {
+                                                    $optionID = str_replace("ph", "", $optionID);
+                                                    $optionvalue = $valID;
+                                                } elseif (substr($optionID, 0, 2) == 'pc')  {
+                                                    $optionID = str_replace("pc", "", $optionID);
+                                                    $optionvalue = $valID;
                                                 }
-                                            } elseif (substr($groupID, 0, 2) == 'pt')  {
-                                                $groupID = str_replace("pt", "", $groupID);
-                                                $optionvalue = $valID;
-                                            } elseif (substr($groupID, 0, 2) == 'pa')  {
-                                                $groupID = str_replace("pa", "", $groupID);
-                                                $optionvalue = $valID;
-                                            } elseif (substr($groupID, 0, 2) == 'ph')  {
-                                                $groupID = str_replace("ph", "", $groupID);
-                                                $optionvalue = $valID;
-                                            }
 
-                                            $optiongroup = StoreProductOption::getByID($groupID);
+                                                $optiongroup = ProductOption::getByID($optionID);
 
-                                            ?>
-                                            <?php if ($optionvalue) { ?>
-                                            <div class="store-cart-list-item-attribute">
-                                                <span class="store-cart-list-item-attribute-label"><?= ($optiongroup ? $optiongroup->getName() : '')?>:</span>
-                                                <span class="store-cart-list-item-attribute-value"><?= ($optionvalue ? h($optionvalue) : '')?></span>
-                                            </div>
-                                            <?php } ?>
-                                        <?php }  ?>
-                                    </div>
+                                                ?>
+                                                <?php if ($optiongroup) { ?>
+                                                    <div class="store-cart-list-item-attribute mt-1">
+                                                        <small class="store-cart-list-item-attribute-label fw-bold"><?= ($optiongroup ? h($csm->t($optiongroup->getName(), 'optionName', $product->getID(), $optionID)) : '') ?>:</small>
+                                                        <small class="store-cart-list-item-attribute-value"><?= ($optionvalue ? h($csm->t($optionvalue, 'optionValue', $product->getID(), $valID)) : '') ?></small>
+                                                    </div>
+                                                <?php } ?>
+                                            <?php }  ?>
+                                        </div>
+                                    <?php } ?>
+                                </td>
+
+                                <td class="store-cart-list-item-price col-sm-2 text-right text-end">
+                                    <?php if (isset($cartItem['product']['customerPrice'])) { ?>
+                                        <?=Price::format($cartItem['product']['customerPrice'])?>
+                                    <?php } else {  ?>
+                                        <?=Price::format($product->getActivePrice($qty))?>
+                                    <?php } ?>
+                                </td>
+
+                                <td class="store-cart-list-product-qty col-sm-3 text-right text-end pe-0">
+                                    <?php $quantityLabel = $csm->t($product->getQtyLabel(), 'productQuantityLabel', $product->getID()); ?>
+                                    <span class="store-qty-container mb-1
+                            <?php if ($quantityLabel) { ?>input-group justify-content-end
                                 <?php } ?>
-                            </td>
+                                ">
+                                <?php if ($product->allowQuantity()) {
+                                    $max = $product->getMaxCartQty();
+                                    ?>
+                                    <?php if ($product->allowDecimalQuantity()) { ?>
+                                        <input type="number" name="pQty[]" class="store-product-qty form-control d-inline-block text-right text-end" value="<?= $qty ?>" min="0" step="<?= $product->getQtySteps();?>" <?= ($max ? 'max="' . $max . '"' : '');?> />
+                                    <?php } else { ?>
+                                        <input type="number" name="pQty[]" class="store-product-qty form-control d-inline-block text-right text-end" value="<?= $qty ?>" min="1" step="1" <?= ($max ? 'max="' . $max . '"' : '');?> />
+                                    <?php } ?>
 
-                            <td class="store-cart-list-item-price col-xs-2">
-                                <?php if (isset($cartItem['product']['customerPrice'])) { ?>
-                                    <?=StorePrice::format($cartItem['product']['customerPrice'])?>
-                                <?php } else {  ?>
-                                    <?=StorePrice::format($product->getActivePrice())?>
-                                <?php } ?>
-                            </td>
-
-                            <td class="store-cart-list-product-qty col-xs-2">
-                                <?php if ($product->allowQuantity()) { ?>
                                     <input type="hidden" name="instance[]" value="<?= $k?>">
-                                    <input type="number" name="pQty[]" class="form-control" <?= ($product->allowBackOrders() || $product->isUnlimited() ? '' : 'max="'.$product->getQty() . '"');?> min="1" value="<?= $qty?>">
                                 <?php }  else { ?>
-                                1
+                                    <?php if ($quantityLabel) { ?>
+                                        <div  class="store-product-qty form-control text-right pull-right text-end  form-control-static mb-1">1</div>
+                                    <?php } else { ?>
+                                        <span class="me-3">1</span>
+                                    <?php } ?>
+                                <?php } ?>
+                                        <?php if ($quantityLabel) { ?>
+                                            <div class="store-cart-qty-label input-group-addon input-group-text"><?= h($quantityLabel); ?></div>
+                                        <?php } ?>
+                                </span>
+                                    <a class="store-btn-cart-list-remove btn btn-danger" data-instance-id="<?= $k?>" data-modal="true"  href="#"><i class="fa fa-remove fa-times"></i></a>
+                                </td>
+                            </tr>
+
+                            <?php
+                        }//if is_object
+                        $i++;
+                    }//foreach ?>
+                    </tbody>
+
+                    <tfoot>
+                    <tr>
+                        <td colspan="3" class="ps-0">
+                            <?php if ($cart  && !empty($cart)) { ?>
+                                <a class="store-btn-cart-modal-clear btn btn-warning text-white " href="#"><?= t('Clear Cart')?></a>
                             <?php } ?>
-                            </td>
-                            <td class="store-cart-list-remove-button col-xs-1 text-right">
-                                <a class="store-btn-cart-list-remove btn btn-danger" data-instance-id="<?= $k?>" data-modal="true"  href="#"><i class="fa fa-remove"></i><?php ///echo t("Remove")?></a>
-                            </td>
 
-                        </tr>
+                        </td>
+                        <td colspan="2" class="text-end pe-0">
 
-                        <?php
-                    }//if is_object
-                    $i++;
-                }//foreach ?>
-                </tbody>
-
-                <tfoot>
-                <tr>
-                    <td></td>
-                    <td></td>
-                    <td></td>
-                    <td colspan="2">
-                        <?php if ($allowUpdate) { ?>
-                            <p class="text-right"><a class="store-btn-cart-modal-update btn btn-default" data-modal="true" href="#"><?= t("Update")?></a></p>
-                        <?php } ?>
-
-                    </td>
-                </tr>
-                </tfoot>
-            </table>
+                            <?php if ($allowUpdate) { ?>
+                                <button type="submit" class="store-btn-cart-modal-update btn btn-primary" data-modal="true" href="#"><?= t("Update")?></button>
+                            <?php } ?>
+                        </td>
+                    </tr>
+                    </tfoot>
+                </table>
             </form>
 
 
 
-            <?php }//if cart
-            ?>
+        <?php }//if cart
+        ?>
 
 
 
         <?php if ($cart  && !empty($cart)) { ?>
 
-        <?php if(!empty($discounts)) { ?>
+            <?php if(!empty($discounts)) { ?>
 
-            <div class="store-cart-page-discounts">
-                <p><strong><?= (count($discounts) == 1 ? t('Discount Applied') : t('Discounts Applied'));?></strong></p>
-                <ul>
-                    <?php foreach($discounts as $discount) { ?>
-                        <li><?= h($discount->getDisplay()); ?></li>
-                    <?php } ?>
-                </ul>
-            </div>
+                <div class="store-cart-page-discounts">
+                    <p><strong><?= (count($discounts) == 1 ? t('Discount Applied') : t('Discounts Applied'));?></strong></p>
+                    <ul>
+                        <?php foreach($discounts as $discount) { ?>
+                            <li><?= h( $csm->t($discount->getDisplay(), 'discountRuleDisplayName', null, $discount->getID())); ?></li>
+                        <?php } ?>
+                    </ul>
+                </div>
 
-        <?php }?>
+            <?php }?>
 
-        <p class="store-cart-page-cart-total text-right">
-            <strong class="store-cart-grand-total-label"><?= t("Total")?>:</strong>
-            <span class="store-cart-grand-total-value"><?=StorePrice::format($total)?></span>
-        </p>
+            <p class="store-cart-page-cart-total text-right text-end">
+                <strong class="store-cart-grand-total-label"><?= t("Total")?>:</strong>
+                <span class="store-cart-grand-total-value"><?=Price::format($total)?></span>
+            </p>
         <?php } else { ?>
-        <p class="alert alert-info"><?= t('Your cart is empty'); ?></p>
+            <p class="alert alert-info"><?= t('Your cart is empty'); ?></p>
         <?php } ?>
 
+        <div class="store-cart-page-cart-links mt-3 pt-1">
 
-        <div class="store-cart-page-cart-links">
-            <a class="store-btn-cart-modal-continue btn btn-default" href="#"><?= t("Continue Shopping")?></a>
+            <a class="store-btn-cart-modal-continue btn btn-default btn-secondary" href="#"><?= t("Close")?></a>
+
             <?php if ($cart  && !empty($cart)) { ?>
-            <a class="store-btn-cart-modal-clear btn btn-default" href="#"><?= t('Clear Cart')?></a>
-            <a class="store-btn-cart-modal-checkout btn btn-primary pull-right" href="<?= \URL::to('/checkout')?>"><?= t('Checkout')?></a>
+                <a class="store-btn-cart-modal-checkout btn btn-success text-white float-end" href="<?= Url::to($langpath .'/checkout')?>"><?= t('Checkout')?></a>
             <?php } ?>
         </div>
 

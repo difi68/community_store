@@ -1,39 +1,40 @@
 <?php
 namespace Concrete\Package\CommunityStore\Src\CommunityStore\Tax;
 
-use Core;
-use Database;
+use Doctrine\ORM\Mapping as ORM;
+use Concrete\Core\Support\Facade\Application;
+use Concrete\Core\Support\Facade\DatabaseORM as dbORM;
 
 /**
- * @Entity
- * @Table(name="CommunityStoreTaxClasses")
+ * @ORM\Entity
+ * @ORM\Table(name="CommunityStoreTaxClasses")
  */
 class TaxClass
 {
     /**
-     * @Id
-     * @Column(type="integer")
-     * @GeneratedValue(strategy="AUTO")
+     * @ORM\Id
+     * @ORM\Column(type="integer")
+     * @ORM\GeneratedValue(strategy="AUTO")
      */
     protected $tcID;
 
     /**
-     * @Column(type="string", unique=true)
+     * @ORM\Column(type="string", unique=true)
      */
     protected $taxClassHandle;
 
     /**
-     * @Column(type="string")
+     * @ORM\Column(type="string")
      */
     protected $taxClassName;
 
     /**
-     * @Column(type="string",nullable=true)
+     * @ORM\Column(type="text",nullable=true)
      */
     protected $taxClassRates;
 
     /**
-     * @Column(type="boolean")
+     * @ORM\Column(type="boolean")
      */
     protected $locked;
 
@@ -41,18 +42,38 @@ class TaxClass
     {
         $this->taxClassHandle = $handle;
     }
+
+    public function setHandle($handle)
+    {
+        $this->taxClassHandle = $handle;
+    }
+
     public function setTaxClassName($name)
     {
         $this->taxClassName = $name;
     }
+
+    public function setName($name)
+    {
+        $this->taxClassName = $name;
+    }
+
     public function setTaxClassRates(array $rates = null)
     {
         if ($rates) {
             $rates = implode(',', $rates);
             $this->taxClassRates = $rates;
+        } else {
+            $this->taxClassRates = '';
         }
     }
+
     public function setTaxClassLock($locked)
+    {
+        $this->locked = $locked;
+    }
+
+    public function setLocked($locked)
     {
         $this->locked = $locked;
     }
@@ -61,26 +82,31 @@ class TaxClass
     {
         return $this->tcID;
     }
+
     public function getTaxClassHandle()
     {
         return $this->taxClassHandle;
     }
+
     public function getTaxClassName()
     {
         return $this->taxClassName;
     }
+
     public function getName()
     {
         return $this->getTaxClassName();
     }
+
     public function isLocked()
     {
         return $this->locked;
     }
+
     public function getTaxClassRates()
     {
         $taxRates = explode(',', $this->taxClassRates);
-        $taxes = array();
+        $taxes = [];
         foreach ($taxRates as $tr) {
             if ($tr) {
                 $taxrate = TaxRate::getByID($tr);
@@ -97,6 +123,7 @@ class TaxClass
     {
         return explode(',', $this->taxClassRates);
     }
+
     public function addTaxClassRate($trID)
     {
         $taxClassRates = $this->taxClassRates;
@@ -105,6 +132,7 @@ class TaxClass
         $this->setTaxClassRates($taxClassRates);
         $this->save();
     }
+
     public function taxClassContainsTaxRate(TaxRate $taxRate)
     {
         $trID = $taxRate->getTaxRateID();
@@ -114,34 +142,43 @@ class TaxClass
             return false;
         }
     }
+
     public static function getByID($tcID)
     {
-        $em = \ORM::entityManager();
-        return $em->find(get_class(), $tcID);
+        $em = dbORM::entityManager();
+
+        return $em->find(__CLASS__, $tcID);
     }
 
     public static function getByHandle($taxClassHandle)
     {
-        $em = \ORM::entityManager();
-        return $em->getRepository(get_class())->findOneBy(array('taxClassHandle' => $taxClassHandle));
+        $em = dbORM::entityManager();
+
+        return $em->getRepository(__CLASS__)->findOneBy(['taxClassHandle' => $taxClassHandle]);
     }
 
     public static function getTaxClasses()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
+
         return $em->createQuery('select u from \Concrete\Package\CommunityStore\Src\CommunityStore\Tax\TaxClass u')->getResult();
     }
 
     public static function add($data)
     {
         $locked = 0;
-        if ($data['taxClassLocked']) {
+        if (isset($data['taxClassLocked'])) {
             $locked = $data['taxClassLocked'];
         }
         $tc = new self();
-        $th = Core::make("helper/text");
+        $th = Application::getFacadeApplication()->make("helper/text");
         $tc->setTaxClassHandle($th->handle($data['taxClassName']));
         $tc->setTaxClassName($data['taxClassName']);
+
+        if (!isset($data['taxClassRates'])) {
+            $data['taxClassRates'] = [];
+        }
+
         $tc->setTaxClassRates($data['taxClassRates']);
         $tc->setTaxClassLock($locked);
         $tc->save();
@@ -151,25 +188,26 @@ class TaxClass
 
     public function update($data)
     {
-        $locked = 0;
-        if ($data['taxClassLocked']) {
-            $locked = $data['taxClassLocked'];
-        }
         $this->setTaxClassName($data['taxClassName']);
+
+        if (!isset($data['taxClassRates'])) {
+            $data['taxClassRates'] = [];
+        }
+
         $this->setTaxClassRates($data['taxClassRates']);
         $this->save();
     }
 
     public function save()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->persist($this);
         $em->flush();
     }
 
     public function delete()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->remove($this);
         $em->flush();
     }

@@ -1,174 +1,322 @@
 <?php
+
 namespace Concrete\Package\CommunityStore\Src\CommunityStore\Customer;
 
-use Session;
-use User;
-use UserInfo;
-use Concrete\Attribute\Address\Value as AddressAttributeValue;
+use Concrete\Core\Localization\Service\AddressFormat;
+use Concrete\Core\Session\SessionValidator;
+use Concrete\Core\Support\Facade\Application;
+use Concrete\Core\Support\Facade\Config;
+use Concrete\Core\User\User;
+use Concrete\Core\User\UserInfoRepository;
 
 class Customer
 {
+    /**
+     * @var \Concrete\Core\User\UserInfo|null
+     */
     protected $ui;
 
+    /**
+     * @var \Symfony\Component\HttpFoundation\Session\SessionInterface|null
+     */
+    private $session;
+
+    /**
+     * Initialize the instance.
+     *
+     * @param int|null $uID NULL to retrieve the current customer, the ID of a user otherwise
+     */
     public function __construct($uID = null)
     {
-        $u = new User();
-
-        if (!is_null($uID)) {
-            $this->ui = UserInfo::getByID($uID);
-        } elseif ($u->isLoggedIn()) {
-            $this->ui = UserInfo::getByID($u->getUserID());
-        }  else {
-            $this->ui = null;
+        $app = Application::getFacadeApplication();
+        if ($uID !== null) {
+            $this->ui = $app->make(UserInfoRepository::class)->getByID($uID);
+        } else {
+            $u = $app->make(User::class);
+            if ($u->isRegistered()) {
+                $this->ui = $app->make(UserInfoRepository::class)->getByID($u->getUserID());
+            }
         }
     }
 
+    /**
+     * Return FALSE if this instance is associated to a user, TRUE if it's a guest.
+     *
+     * @return bool
+     */
+    public function isGuest()
+    {
+        return $this->getUserInfo() === null;
+    }
+
+    /**
+     * Get the UserInfo object associated to this customer, or NULL if it's a guest.
+     *
+     * @return \Concrete\Core\User\UserInfo|null
+     */
     public function getUserInfo()
     {
         return $this->ui;
     }
 
-    public function setValue($handle, $value)
-    {
-        if ($this->isGuest()) {
-            Session::set('community_' . $handle, $value);
-        } else {
-            $this->ui->setAttribute($handle, $value);
-        }
-    }
-
-    public function getAddress($handle) {
-
-        if ($this->isGuest()) {
-            $addressraw = Session::get('community_' .$handle);
-            return self::formatAddress($addressraw);
-        } else {
-            return (string)$this->ui->getAttribute($handle);
-        }
-
-    }
-
-    public function getValue($handle)
-    {
-        if ($this->isGuest()) {
-            $val = Session::get('community_' .$handle);
-
-            if (is_array($val)) {
-                return (object) $val;
-            }
-
-            return $val;
-        } else {
-            return $this->ui->getAttribute($handle);
-        }
-    }
-
-    public function getAddressValue($handle, $valuename) {
-        $att = $this->getValue($handle);
-        return $this->returnAttributeValue($att,$valuename);
-    }
-
-    private static function returnAttributeValue($att, $valuename) {
-        $valueCamel = camel_case($valuename);
-
-        if (method_exists($att, 'get' .$valueCamel)) {
-            $functionname = 'get'.$valueCamel;
-            return $att->$functionname();
-        } else {
-            return $att->$valuename;
-        }
-    }
-
-    public function getValueArray($handle)
-    {
-        if ($this->isGuest()) {
-            $val = Session::get('community_' .$handle);
-
-            return $val;
-        } else {
-            return $this->ui->getAttribute($handle);
-        }
-    }
-
-    public function isGuest()
-    {
-        return is_null($this->ui);
-    }
-
+    /**
+     * Get the ID of the user associated to this customer, or 0 if it's a guest.
+     *
+     * @return int
+     */
     public function getUserID()
     {
-        if ($this->isGuest()) {
-            return 0;
-        } else {
-            return $this->ui->getUserID();
-        }
+        $ui = $this->getUserInfo();
+
+        return $ui === null ? 0 : (int) $ui->getUserID();
     }
 
+    /**
+     * Get the email address of the associated user, or the guest email address previusly stored in the session.
+     *
+     * @return string|null
+     */
     public function getEmail()
     {
-        if ($this->isGuest()) {
-            return Session::get('community_email');
-        } else {
-            return $this->ui->getUserEmail();
+        $ui = $this->getUserInfo();
+        if ($ui !== null) {
+
+            // if receipt email is set on user account, use instead
+            $receiptEmail = $ui->getAttribute('receipt_email');
+            if ($receiptEmail) {
+                return $receiptEmail;
+            }
+
+            return $ui->getUserEmail();
         }
+        $session = $this->getSession(false);
+
+        return $session === null ? null : $session->get('community_email');
     }
 
+    /**
+     * Store the customer email address in the session.
+     *
+     * @param string $email
+     */
     public function setEmail($email)
     {
-        Session::set('community_email', $email);
+        $this->getSession()->set('community_email', $email);
     }
 
+    /**
+     * Get the ID of the last order as stored in the session.
+     *
+     * @return int|null NULL if no ID was stored
+     */
     public function getLastOrderID()
     {
-        return Session::get('community_lastOrderID');
+        $session = $this->getSession(false);
+
+        return $session === null ? null : $session->get('community_lastOrderID');
     }
 
+    /**
+     * Store the ID of the last order in the session.
+     *
+     * @param int $id
+     */
     public function setLastOrderID($id)
     {
-        Session::set('community_lastOrderID', $id);
+        $this->getSession()->set('community_lastOrderID', $id);
     }
 
-    // 5.7 compatibility function
+    /**
+     * @param string $handle
+     * @param mixed $value
+     */
+    public function setValue($handle, $value)
+    {
+        $ui = $this->getUserInfo();
+        if ($ui === null) {
+            $this->getSession()->set('community_' . $handle, $value);
+        } else {
+            $ui->setAttribute($handle, $value);
+        }
+    }
+
+    /**
+     * @param string $handle
+     *
+     * @return \Concrete\Core\Entity\Attribute\Value\Value\AbstractValue|\stdClass|mixed|null
+     */
+    public function getValue($handle)
+    {
+        $ui = $this->getUserInfo();
+        if ($ui === null) {
+            $session = $this->getSession(false);
+            $val = $session === null ? null : $session->get('community_' . $handle);
+
+            return is_array($val) ? (object) $val : $val;
+        }
+
+        return $ui->getAttribute($handle);
+    }
+
+    /**
+     * @param string $handle
+     *
+     * @return \Concrete\Core\Entity\Attribute\Value\Value\AbstractValue|mixed|null
+     */
+    public function getValueArray($handle)
+    {
+        $ui = $this->getUserInfo();
+        if ($ui === null) {
+            $session = $this->getSession(false);
+
+            return $session === null ? null : $session->get('community_' . $handle);
+        }
+
+        return $ui->getAttribute($handle);
+    }
+
+    /**
+     * @param string $handle
+     *
+     * @return string
+     */
+    public function getAddress($handle)
+    {
+        $ui = $this->getUserInfo();
+        if ($ui === null) {
+            $session = $this->getSession(false);
+            $addressraw = $session === null ? null : $session->get('community_' . $handle);
+
+            return static::formatAddress($addressraw);
+        }
+
+        return (string) $ui->getAttribute($handle);
+    }
+
+    /**
+     * @param string $handle
+     * @param string $field
+     *
+     * @return string
+     */
+    public function getAddressValue($handle, $field)
+    {
+        $attributeValue = $this->getValue($handle);
+
+        return static::extractStringAttributeField($attributeValue, $field);
+    }
+
+    /**
+     * @param \Concrete\Core\Entity\Attribute\Value\Value\AbstractValue|\stdClass|array|mixed|null $address
+     *
+     * @return string
+     */
     public static function formatAddress($address)
     {
-        $ret = '';
-        $address1 = self::returnAttributeValue($address, 'address1');
-        $address2 = self::returnAttributeValue($address, 'address2');
-        $city = self::returnAttributeValue($address, 'city');
-        $state_province = self::returnAttributeValue($address, 'state_province');
-        $postal_code = self::returnAttributeValue($address, 'postal_code');
-        $country = self::returnAttributeValue($address, 'country');
+        if (is_object($address)) {
+            $array = [];
+            foreach ([
+                 'address1',
+                 'address2',
+                 'city',
+                 'state_province',
+                 'postal_code',
+                 'country',
+             ] as $field) {
+                $array[$field] = static::extractStringAttributeField($address, $field);
+            }
+            $address = $array;
+        }
 
-        if ($address1) {
-            $ret .= $address1 . "\n";
-        }
-        if ($address2) {
-            $ret .= $address2 . "\n";
-        }
-        if ($city) {
-            $ret .= $city;
-        }
-        if ($state_province) {
-            $ret .= ", ";
-        }
-        if ($state_province) {
+        $af = app()->make(AddressFormat::class);
+        $af->setOptions(['subdivision_names' => false]);
 
-            $val = \Core::make('helper/lists/states_provinces')->getStateProvinceName($state_province, $country);
-            if ($val == '') {
-                $ret .= $state_province;
-            } else {
-                $ret .= $val;
+        return $af->format($address ?? [], 'text');
+    }
+
+    /**
+     * @param array|\ArrayAccess $address
+     *
+     * @return string
+     * @deprecated Use formatAddress only
+     */
+    public static function formatAddressArray($address)
+    {
+        return self::formatAddress($address);
+    }
+
+    /**
+     * Get the current user session.
+     *
+     * @param bool $required
+     *
+     * @return \Symfony\Component\HttpFoundation\Session\SessionInterface|null
+     */
+    protected function getSession($required = true)
+    {
+        if ($this->session === null) {
+            $app = Application::getFacadeApplication();
+            if ($required || $app->make(SessionValidator::class)->hasActiveSession()) {
+                $this->session = $app->make('session');
             }
         }
-        if ($postal_code) {
-            $ret .= " " . $postal_code;
+
+        return $this->session;
+    }
+
+    /**
+     * @param \Concrete\Core\Entity\Attribute\Value\Value\AbstractValue|\stdClass|mixed|null $attributeValue
+     * @param string $field
+     *
+     * @return string
+     */
+    protected static function extractStringAttributeField($attributeValue, $field)
+    {
+        if (!$attributeValue) {
+            return '';
         }
-        if ($city || $state_province || $postal_code) {
-            $ret .= "\n";
+        $functionname = 'get' . camel_case($field);
+        if (method_exists($attributeValue, $functionname)) {
+            return (string) $attributeValue->$functionname();
         }
-        if ($country) {
-            $ret .= \Core::make('helper/lists/countries')->getCountryName($country);
+
+        return isset($attributeValue->{$field}) ? (string) $attributeValue->{$field} : '';
+    }
+
+    function canUpdateBilling() {
+        $user = app()->make(User::class);
+        $usergroups = $user->getUserGroups();
+        if (!is_array($usergroups)) {
+            $usergroups = [];
         }
-        return $ret;
+
+        $noBillingModify = (bool)Config::get('community_store.noBillingModify');
+        $noShippingModifyGroups = Config::get('community_store.noBillingModifyGroups');
+        $matchingGroups = array_intersect(explode(',', $noShippingModifyGroups), $usergroups);
+
+        if ($noShippingModifyGroups && empty($matchingGroups)) {
+            $noBillingModify = false;
+        }
+
+        return !$noBillingModify;
+    }
+
+    function canUpdateShipping() {
+        $user = app()->make(User::class);
+        $usergroups = $user->getUserGroups();
+        if (!is_array($usergroups)) {
+            $usergroups = [];
+        }
+
+        $noShippingModify = Config::get('community_store.noShippingModify');
+        $noShippingModifyGroups = Config::get('community_store.noShippingModifyGroups');
+        $matchingGroups = array_intersect(explode(',', $noShippingModifyGroups), $usergroups);
+
+        if ($noShippingModifyGroups && empty($matchingGroups)) {
+            $noShippingModify = false;
+        }
+
+        return !$noShippingModify;
+
     }
 }

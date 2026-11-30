@@ -1,0 +1,66 @@
+{
+  "devDependencies": {
+    "copy-files-from-to": "^4.0.1",
+    "vitepress": "^1.6.4"
+  },
+  "scripts": {
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs",
+    "postinstall": "copy-files-from-to"
+  },
+  "dependencies": {
+    "chartist": "^0.11.4",
+    "chartist-plugin-tooltips": "0.0.17",
+    "photoswipe": "^5.4.3",
+    "sortablejs": "^1.15.7",
+    "sysend": "^1.10.0",
+    "tom-select": "^2.6.2"
+  },
+  "copyFiles": [
+    {
+      "from": "node_modules/sysend/sysend.js",
+      "to": "js/sysend/sysend.js"
+    },
+    {
+      "from": "node_modules/chartist/dist/chartist.min.js",
+      "to": "js/chartist/chartist.min.js"
+    },
+    {
+      "from": "node_modules/chartist/dist/chartist.min.css",
+      "to": "css/chartist/chartist.min.css"
+    },
+    {
+      "from": "node_modules/chartist-plugin-tooltips/dist/chartist-plugin-tooltip.min.js",
+      "to": "js/chartist/chartist-plugin-tooltip.min.js"
+    },
+    {
+      "from": "node_modules/chartist-plugin-tooltips/dist/chartist-plugin-tooltip.css",
+      "to": "css/chartist/chartist-plugin-tooltip.css"
+    },
+    {
+      "from": "node_modules/photoswipe/dist/photoswipe.css",
+      "to": "css/photoswipe.css"
+    },
+    {
+      "from": "node_modules/photoswipe/dist/photoswipe-lightbox.esm.min.js",
+      "to": "js/photoswipe/photoswipe-lightbox.esm.min.js"
+    },
+    {
+      "from": "node_modules/photoswipe/dist/photoswipe.esm.min.js",
+      "to": "js/photoswipe/photoswipe.esm.min.js"
+    },
+    {
+      "from": "node_modules/tom-select/dist/js/tom-select.complete.min.js",
+      "to": "js/tom-select/tom-select.complete.min.js"
+    },
+    {
+      "from": "node_modules/tom-select/dist/css/tom-select.default.min.css",
+      "to": "css/tom-select/tom-select.default.min.css"
+    },
+    {
+      "from": "node_modules/sortablejs/Sortable.min.js",
+      "to": "js/sortable/Sortable.min.js"
+    }
+  ]
+}

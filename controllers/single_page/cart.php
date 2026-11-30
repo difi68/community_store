@@ -1,95 +1,128 @@
 <?php
 namespace Concrete\Package\CommunityStore\Controller\SinglePage;
 
-use PageController;
-use Config;
-
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\Product as StoreProduct;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Cart\Cart as StoreCart;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Discount\DiscountRule as StoreDiscountRule;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Discount\DiscountCode as StoreDiscountCode;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Utilities\Calculator as StoreCalculator;
-
-defined('C5_EXECUTE') or die(_("Access Denied."));
+use Concrete\Core\View\View;
+use Concrete\Core\Page\Page;
+use Concrete\Core\Routing\Redirect;
+use Illuminate\Filesystem\Filesystem;
+use Concrete\Core\Support\Facade\Config;
+use Concrete\Core\Support\Facade\Session;
+use Concrete\Core\Page\Controller\PageController;
+use Concrete\Core\Multilingual\Page\Section\Section;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Utilities\Price;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\Product;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Utilities\Calculator;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Discount\DiscountRule;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Discount\DiscountCode;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Cart\Cart as StoreCart;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Utilities\SalesSuspension;
 
 class Cart extends PageController
 {
-    public function view()
+    public function view($action = '')
     {
-        if (Config::get('community_store.shoppingDisabled') == 'all') {
-            $this->redirect("/");
+        $c = Page::getCurrentPage();
+        $al = Section::getBySectionOfSite($c);
+        $langpath = '';
+        if (null !== $al) {
+            $langpath = $al->getCollectionHandle();
         }
 
+        if ($this->app->make(SalesSuspension::class)->salesCurrentlySuspended()) {
+            return Redirect::to("/");
+        }
+
+        $cart = null;
         $codeerror = false;
         $codesuccess = false;
 
-        if ($this->post()) {
-            if ($this->post('action') == 'code') {
+        $returndata = [];
+
+        $token = $this->app->make('token');
+        if ($this->request->request->all() && $token->validate('community_store')) {
+            if ('code' == $this->request->request->get('action')) {
                 $codeerror = false;
                 $codesuccess = false;
 
-                if ($this->post('code')) {
-                    $codesuccess = StoreDiscountCode::storeCartCode($this->post('code'));
+                if ($this->request->request->get('code')) {
+                    $codesuccess = DiscountCode::storeCartCode($this->request->request->get('code'));
                     $codeerror = !$codesuccess;
                 } else {
-                    StoreDiscountCode::clearCartCode();
+                    DiscountCode::clearCartCode();
                 }
             }
 
-            if ($this->post('action') == 'update') {
-                $data = $this->post();
-
+            if ('update' == $this->request->request->get('action')) {
+                $data = $this->request->request->all();
                 if (is_array($data['instance'])) {
-                    $result = StoreCart::updateMutiple($data);
+                    $result = StoreCart::updateMultiple($data);
                     $quantity = 0;
-                    foreach($data['pQty'] as $q) {
-                        $quantity +=  $q;
+                    foreach ($data['pQty'] as $q) {
+                        $quantity += is_numeric($q) ? $q : 0;
                     }
 
                     $added = 0;
-                    foreach($result as $r) {
+                    foreach ($result as $r) {
                         $added += $r['added'];
                     }
-
                 } else {
                     $result = StoreCart::update($data);
                     $added = $result['added'];
-                    $quantity = (int)$data['pQty'];
+                    $quantity = (int) $data['pQty'];
                 }
 
-                $returndata = array('success' => true, 'quantity' => $quantity, 'action' => 'update', 'added' => $added);
+                $returndata = ['success' => true, 'quantity' => $quantity, 'action' => 'update', 'added' => $added];
             }
 
-            if ($this->post('action') == 'clear') {
+            if ('clear' == $this->request->request->get('action')) {
                 StoreCart::clear();
-                $returndata = array('success' => true, 'action' => 'clear');
+                $returndata = ['success' => true, 'action' => 'clear', 'quantity' => false, 'added' => false];
             }
 
-            if ($this->post('action') == 'remove') {
-                $data = $this->post();
+            if ('remove' == $this->request->request->get('action')) {
+                $data = $this->request->request->all();
                 if (isset($data['instance'])) {
                     StoreCart::remove($data['instance']);
-                    $returndata = array('success' => true, 'action' => 'remove');
+                    $returndata = ['success' => true, 'action' => 'remove', 'quantity' => false, 'added' => false];
                 }
             }
+
+            $cart = StoreCart::getCart(true);
+
+            // if the cart was updated in any way we try to update the cart on other open pages
+            if ($action === 'changed'
+            || ($this->request->request->has('action')
+                && in_array($this->request->request->get('action'), ['update', 'clear', 'remove', 'code']))
+            ) {
+                // if the cart still has items let's make the action whatever it was supposed to be
+                // Otherwise we can consider the last item was removed or the cart was cleared
+                $action = count($cart) ? $this->request->request->get('action') : 'clear';
+                $this->addFooterItem(sprintf('<script type="text/javascript">document.addEventListener(\'DOMContentLoaded\', function() { communityStore.broadcastCartRefresh({action: \'%s\'}); });</script>', $action));
+            }
+        }
+
+        if ($action) {
+            $returndata['action'] = $action;
         }
 
         $this->set('actiondata', $returndata);
         $this->set('codeerror', $codeerror);
         $this->set('codesuccess', $codesuccess);
 
-        $this->set('cart', StoreCart::getCart());
+        $cart = is_null($cart) ? StoreCart::getCart(true) : $cart;
+
+        $this->set('cart', $cart);
         $this->set('discounts', StoreCart::getDiscounts());
 
-        $totals = StoreCalculator::getTotals();
+        $totals = Calculator::getTotals();
 
         if (StoreCart::isShippable()) {
             $this->set('shippingEnabled', true);
 
-            if (\Session::get('community_store.smID')) {
-                $this->set('shippingtotal',$totals['shippingTotal']);
+            if (Session::get('community_store.smID')) {
+                $this->set('shippingtotal', $totals['shippingTotal']);
             } else {
-                $this->set('shippingtotal',false);
+                $this->set('shippingtotal', false);
             }
         } else {
             $this->set('shippingEnabled', false);
@@ -97,88 +130,169 @@ class Cart extends PageController
 
         $this->set('total', $totals['total']);
         $this->set('subTotal', $totals['subTotal']);
+        $this->set('taxes', $totals['taxes']);
+        $this->set('taxtotal', $totals['taxTotal']);
 
-        $this->requireAsset('javascript', 'jquery');
+        \Concrete\Package\CommunityStore\Controller::requireLegacyJquery($this);
         $js = \Concrete\Package\CommunityStore\Controller::returnHeaderJS();
         $this->addFooterItem($js);
+        $this->requireAsset('javascript', 'sysend');
         $this->requireAsset('javascript', 'community-store');
         $this->requireAsset('css', 'community-store');
 
-        $discountsWithCodesExist = StoreDiscountRule::discountsWithCodesExist();
+        $discountsWithCodesExist = DiscountRule::discountsWithCodesExist();
         $this->set("discountsWithCodesExist", $discountsWithCodesExist);
+
+        $this->set('token', $this->app->make('token'));
+        $this->set('langpath', $langpath);
     }
 
     public function add()
     {
-        $data = $this->post();
-        $result = StoreCart::add($data);
+        $token = $this->app->make('token');
 
-        $added = $result['added'];
+        if ($this->request->request->all() && $token->validate('community_store')) {
+            $data = $this->request->request->all();
+            $result = StoreCart::add($data);
 
-        $error = 0;
+            $added = $result['added'];
 
-        if ($result['error']) {
-            $error = 1;
+            $error = 0;
+            $errorMsg = null;
+
+            if ($result['error']) {
+                $error = 1;
+				$errorMsg = $result['errorMsg'];
+            }
+
+            $product = Product::getByID($data['pID']);
+            $productdata['pAutoCheckout'] = $product->autoCheckout();
+            $productdata['pName'] = $product->getName();
+            $productdata['pID'] = $product->getID();
+
+            $returndata = ['quantity' => $data['quantity'], 'added' => $added, 'product' => $productdata, 'action' => 'add', 'error' => $error, 'errorMsg' => $errorMsg];
+            echo json_encode($returndata);
         }
-
-        $product = StoreProduct::getByID($data['pID']);
-        $productdata['pAutoCheckout'] = $product->autoCheckout();
-        $productdata['pName'] = $product->getName();
-
-        $returndata = array('quantity' => (int)$data['quantity'], 'added' => $added, 'product' => $productdata, 'action' => 'add', 'error'=>$error);
-        echo json_encode($returndata);
         exit();
-
     }
 
     public function code()
     {
-        StoreDiscountCode::storeCartCode($this->post('code'));
+        $token = $this->app->make('token');
+
+        if ($token->validate('community_store')) {
+            DiscountCode::storeCartCode($this->request->request->get('code'));
+        }
+
         exit();
     }
 
     public function update()
     {
-        $data = $this->post();
+        $token = $this->app->make('token');
 
-        if (is_array($data['instance'])) {
-            $result = StoreCart::updateMutiple($data);
-            $quantity = 0;
-            foreach($data['pQty'] as $q) {
-                $quantity +=  $q;
+        if ($this->request->request->all() && $token->validate('community_store')) {
+            $data = $this->request->request->all();
+
+            if (is_array($data['instance'])) {
+                $result = StoreCart::updateMultiple($data);
+                $quantity = 0;
+                foreach ($data['pQty'] as $q) {
+                    $quantity += is_numeric($q) ? $q : 0;
+                }
+
+                $added = 0;
+                foreach ($result as $r) {
+                    $added += $r['added'];
+                }
+            } else {
+                $result = StoreCart::update($data);
+                $added = $result['added'];
+                $quantity = (int) $data['pQty'];
             }
 
-            $added = 0;
-            foreach($result as $r) {
-                $added += $r['added'];
-            }
+            $returndata = ['success' => true, 'quantity' => $quantity, 'action' => 'update', 'added' => $added];
 
-        } else {
-            $result = StoreCart::update($data);
-            $added = $result['added'];
-            $quantity = (int)$data['pQty'];
+            echo json_encode($returndata);
         }
-
-        $returndata = array('success' => true, 'quantity' => $quantity, 'action' => 'update', 'added' => $added);
-
-        echo json_encode($returndata);
         exit();
     }
 
     public function remove()
     {
-        $instanceID = $_POST['instance'];
-        StoreCart::remove($instanceID);
-        $returndata = array('success' => true, 'action' => 'remove');
-        echo json_encode($returndata);
+        $token = $this->app->make('token');
+        if ($this->request->request->all() && $token->validate('community_store')) {
+            $instanceID = $this->request->request->get('instance');
+            StoreCart::remove($instanceID);
+            $returndata = ['success' => true, 'action' => 'remove'];
+            echo json_encode($returndata);
+        }
         exit();
     }
 
     public function clear()
     {
-        StoreCart::clear();
-        $returndata = array('success' => true, 'action' => 'clear');
-        echo json_encode($returndata);
+        $token = $this->app->make('token');
+
+        if ($this->request->request->all() && $token->validate('community_store')) {
+            StoreCart::clear();
+            $returndata = ['success' => true, 'action' => 'clear'];
+            echo json_encode($returndata);
+        }
+        exit();
+    }
+
+    public function getmodal()
+    {
+        $c = Page::getCurrentPage();
+        $al = Section::getBySectionOfSite($c);
+        $langpath = '';
+        if (null !== $al) {
+            $langpath = $al->getCollectionHandle();
+        }
+
+        $cart = StoreCart::getCart();
+        $discounts = StoreCart::getDiscounts();
+        $total = Calculator::getSubTotal();
+
+        $app = \Concrete\Core\Support\Facade\Application::getFacadeApplication();
+        $token = $app->make('token');
+
+        $cartMode = Config::get('community_store.cartMode');
+
+        View::element('cart_modal', ['cart' => $cart, 'cartMode'=>$cartMode, 'total' => $total, 'discounts' => $discounts, 'actiondata' => $this->request->request->all(), 'token' => $token, 'langpath' => $langpath], 'community_store');
+
+        exit();
+    }
+
+    public function getCartSummary()
+    {
+        $totals = Calculator::getTotals();
+        $itemCount = StoreCart::getTotalItemsInCart();
+        $total = $totals['total'];
+        $subTotal = $totals['subTotal'];
+        $shippingTotal = $totals['shippingTotal'];
+        $csm = $this->app->make('cs/helper/multilingual');
+
+        $taxes = $totals['taxes'];
+        $formattedtaxes = [];
+
+        foreach ($taxes as $tax) {
+            // translate tax name
+            $tax['name'] = $csm->t($tax['name'] , 'taxRateName', null, $tax['id']);
+            $tax['taxamount'] = Price::format($tax['taxamount']);
+            $formattedtaxes[] = $tax;
+        }
+
+        if (!Session::get('community_store.smID')) {
+            $shippingTotalRaw = false;
+        } else {
+            $shippingTotalRaw = $shippingTotal;
+        }
+
+        $data = ['subTotal' => Price::format($subTotal), 'subTotalCents' => Price::formatInNumberOfCents($subTotal), 'total' => Price::format($total), 'totalCents' => Price::formatInNumberOfCents($total), 'itemCount' => $itemCount, 'taxes' => $formattedtaxes, 'shippingTotalRaw' => $shippingTotalRaw, 'shippingTotal' => Price::format($shippingTotal)];
+        echo json_encode($data);
+
         exit();
     }
 }

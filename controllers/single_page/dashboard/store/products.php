@@ -1,167 +1,261 @@
 <?php
-
 namespace Concrete\Package\CommunityStore\Controller\SinglePage\Dashboard\Store;
 
-use \Concrete\Core\Page\Controller\DashboardPageController;
-use Core;
-use PageType;
-use GroupList;
+use Concrete\Core\File\Search\Menu\MenuFactory;
+use Concrete\Core\Filesystem\ElementManager;
+use Concrete\Core\Page\Page;
+use Concrete\Core\Http\Request;
+use Concrete\Core\Navigation\Item\Item;
+use Concrete\Core\Routing\Redirect;
+use Concrete\Core\User\Group\GroupList;
+use Concrete\Core\Support\Facade\Config;
+use Concrete\Core\Support\Facade\Events;
+use Concrete\Core\Support\Facade\Session;
+use Concrete\Core\Attribute\Key\Category;
+use Concrete\Core\Page\Type\Type as PageType;
+use Concrete\Core\Search\Pagination\PaginationFactory;
+use Concrete\Package\CommunityStore\Attribute\ProductKey;
+use Concrete\Core\Page\Controller\DashboardSitePageController;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductType\ProductType;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Tax\TaxClass;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\Product;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductFile;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductList;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductEvent;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductGroup;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductImage;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductRelated;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductLocation;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductPriceTier;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductUserGroup;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Manufacturer\ManufacturerList;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Group\GroupList as StoreGroupList;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductType\ProductTypeList;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductOption\ProductOption;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductVariation\ProductVariation;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Utilities\ProductImageInfoUpdater;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Utilities\ProductPageMetadataUpdater;
 
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\Product as StoreProduct;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductFile as StoreProductFile;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductGroup as StoreProductGroup;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductImage as StoreProductImage;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductList as StoreProductList;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductLocation as StoreProductLocation;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductUserGroup as StoreProductUserGroup;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductVariation\ProductVariation as StoreProductVariation;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductRelated as StoreProductRelated;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductOption\ProductOption as StoreProductOption;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Group\Group as StoreGroup;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Group\GroupList as StoreGroupList;
-use \Concrete\Package\CommunityStore\Src\Attribute\Key\StoreProductKey;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Tax\TaxClass as StoreTaxClass;
-
-class Products extends DashboardPageController
+class Products extends DashboardSitePageController
 {
+    protected $headerSearch;
 
-    public function view($gID=null){
-        $products = new StoreProductList();
-        $products->setItemsPerPage(20);
-        $products->setGroupID($gID);
-        $products->setActiveOnly(false);
-        $products->setShowOutOfStock(true);
+    public function view($gID = null, $typeID = null)
+    {
+        $gID = (int) $gID;
+        if ($gID == 0) {
+            $gID = null;
+        }
 
+        $productsList = new ProductList();
+        $productsList->setItemsPerPage(20);
+        $productsList->setGroupID($gID);
+        $productsList->setActiveOnly(false);
+        $productsList->setShowOutOfStock(true);
+        $productsList->setGroupMatchAny(true);
 
-        if ($this->get('ccm_order_by')) {
-            $products->setSortBy($this->get('ccm_order_by'));
-            $products->setSortByDirection($this->get('ccm_order_by_direction'));
+        if ($typeID) {
+            $productType = ProductType::getByID($typeID);
+            $productsList->setProductType($productType);
+        }
+
+        if ($this->request->query->get('ccm_order_by')) {
+            $productsList->setSortBy($this->request->query->get('ccm_order_by'));
+            $productsList->setSortByDirection($this->request->query->get('ccm_order_by_direction'));
         } else {
-            $products->setSortBy('date');
-            $products->setSortByDirection('desc');
+            $productsList->setSortBy('date');
+            $productsList->setSortByDirection('desc');
         }
 
-
-        if ($this->get('keywords')) {
-            $products->setSearch($this->get('keywords'));
+        $keywords = trim($this->request->query->get('keywords'));
+        if ($keywords) {
+            $productsList->setSearch($keywords);
+            Session::set('communitystore.dashboard.products.keywords', $keywords);
+        } else {
+            Session::remove('communitystore.dashboard.products.keywords');
         }
 
-        $this->set('productList', $products);
-        $paginator = $products->getPagination();
+        $featured = $this->request->query->get('featured');
+        if ($featured) {
+            $productsList->setFeaturedOnly(true);
+            Session::set('communitystore.dashboard.products.featured', true);
+        } elseif ($featured !== null && $featured !== '') {
+            $productsList->setNotFeaturedOnly(true);
+            Session::set('communitystore.dashboard.products.featured', false);
+        } else {
+            Session::remove('communitystore.dashboard.products.featured');
+        }
+
+        $this->set('productList', $productsList);
+
+        $factory = new PaginationFactory($this->app->make(Request::class));
+        $paginator = $factory->createPaginationObject($productsList);
+
         $pagination = $paginator->renderDefaultView();
-        $this->set('products',$paginator->getCurrentPageResults());
-        $this->set('pagination',$pagination);
+        $this->set('products', $paginator->getCurrentPageResults());
+        $this->set('pagination', $pagination);
         $this->set('paginator', $paginator);
         $this->requireAsset('css', 'communityStoreDashboard');
-        $this->requireAsset('javascript', 'communityStoreFunctions');
+        $this->requireAsset('community-store-dashboard');
 
         $grouplist = StoreGroupList::getGroupList();
-        $this->set("grouplist",$grouplist);
-        
+        $this->set("grouplist", $grouplist);
+        $this->set('gID', $gID);
+
+        $this->set('typeID', $typeID);
+
+        if ($gID) {
+            Session::set('communitystore.dashboard.products.group', $gID);
+        } else {
+            Session::remove('communitystore.dashboard.products.group');
+        }
+
+        $site = $this->getSite();
+        $pages = \Concrete\Core\Multilingual\Page\Section\Section::getList($site);
+        $this->set('multilingualEnabled', (count($pages) > 1));
+
+        $typeList = ProductTypeList::getProductTypeList();
+        $this->set("typeList", $typeList);
+
+        $headerSearch = $this->getHeaderSearch($grouplist, $gID);
+        $this->set('headerSearch', $headerSearch);
     }
-    public function success(){
-        $this->set("success",t("Product Added"));
-        $this->view();
-    }
-    
-    public function updated()
+
+    public function add($typeID = false)
     {
-        $this->set("success",t("Product Updated"));
-        $this->view();
-    }
-    public function removed(){
-        $this->set("success",t("Product Removed"));
-        $this->view();
-    }
-    public function add()
-    {
+        if ($this->request->getMethod() == 'POST') {
+            $return = $this->save();
+            if ($return) {
+                return $return;
+            }
+        }
+
         $this->loadFormAssets();
-        $this->set("actionType",t("Add"));
-        
+        $this->set('actionDescription', t('Add Product'));
+
         $grouplist = StoreGroupList::getGroupList();
-        $this->set("grouplist",$grouplist);
-        foreach($grouplist as $productgroup){
+        $this->set("grouplist", $grouplist);
+
+        $typeList = ProductTypeList::getProductTypeList();
+
+        $producttypes = [];
+        foreach ($typeList as $type) {
+            $producttypes[$type->getTypeID()] = $type->getTypeName();
+        }
+
+        $this->set("producttypes", $producttypes);
+
+        $productgroups = [];
+        foreach ($grouplist as $productgroup) {
             $productgroups[$productgroup->getGroupID()] = $productgroup->getGroupName();
         }
-        $this->set("productgroups",$productgroups);
+        $this->set("productgroups", $productgroups);
 
         $gl = new GroupList();
         $gl->setItemsPerPage(1000);
         $gl->filterByAssignable();
-        $usergroups = $gl->get();
+        $usergroups = $gl->getResults();
 
-        $usergrouparray = array();
+        $usergrouparray = [];
 
-        foreach($usergroups as $ug) {
-            if ( $ug->gName != 'Administrators') {
+        foreach ($usergroups as $ug) {
+            if ('Administrators' != $ug->gName) {
                 $usergrouparray[$ug->gID] = $ug->gName;
             }
         }
 
+        $manufacturersList = ManufacturerList::getManufacturerList();
+
+        $this->set('manufacturersList', $manufacturersList);
+        $productmanufacturers = array("0" => t("None"));
+        foreach ($manufacturersList as $productmanufacturer) {
+            $productmanufacturers[$productmanufacturer->getID()] = $productmanufacturer->getName();
+        }
+        $this->set('manufacturers', $productmanufacturers);
+
+        $targetCID = Config::get('community_store.productPublishTarget');
+
+        $productPublishTarget = false;
+
+        if ($targetCID > 0) {
+            $parentPage = Page::getByID($targetCID);
+            $productPublishTarget = ($parentPage && !$parentPage->isError() && !$parentPage->isInTrash());
+        }
+
+        $this->set('productPublishTarget', $productPublishTarget);
+        $this->set('page', false);
         $this->set('pageTitle', t('Add Product'));
         $this->set('usergroups', $usergrouparray);
+
+        $productType = false;
+        if ($typeID) {
+            $productType = ProductType::getByID($typeID);
+        }
+        $this->set('productType', $productType);
+
+        if (method_exists($this, 'createBreadcrumb')) {
+            $this->setBreadcrumb($breacrumb = $this->getBreadcrumb() ?: $this->createBreadcrumb());
+            $breacrumb->add(new Item('#', t('Add Product')));
+        }
     }
-    public function edit($pID, $status = '')
+
+    public function edit($pID)
     {
-        if ($status == 'updated') {
-            $this->set("success",t("Product Updated"));
-        }
-
-        if ($status == 'added') {
-            $this->set("success",t("Product Added"));
-        }
-
-        if ($status == 'duplicated') {
-            $this->set("success",t("Product Duplicated"));
+        if ($this->request->getMethod() == 'POST') {
+            $return = $this->save();
+            if ($return) {
+                return $return;
+            }
         }
 
         $this->loadFormAssets();
-        $this->set("actionType",t("Update"));
-        
+        $this->set('actionDescription', t('Update Product'));
+
         //get the product
-        $product = StoreProduct::getByID($pID);
+        $product = Product::getByID($pID);
 
         if (!$product) {
-            $this->redirect('/dashboard/store/products/');
+            return Redirect::to('/dashboard/store/products');
         }
 
-        $this->set('product',$product);
+        $this->set('product', $product);
 
-        $options  = $product->getOptions();
+        $options = $product->getOptions();
 
         $variations = $product->getVariations();
-        $variationLookup = array();
 
-        $optionArrays = array();
-        $optionLookup = array();
+        $variationLookup = [];
+        $optionArrays = [];
+        $optionLookup = [];
+        $optionItemLookup = [];
+        $optionItems = [];
 
-        $optionItems = array();
+        foreach ($options as $opt) {
+            if ($opt->getIncludeVariations()) {
+                $optionLookup[$opt->getID()] = $opt;
 
-        foreach($options as $opt) {
-            $optionLookup[$opt->getID()] = $opt;
-
-            foreach($opt->getOptionItems() as $optItem) {
-                $optionArrays[$opt->getID()][] = $optItem->getID();
-                $optionItemLookup[$optItem->getID()] = $optItem;
-                $optionItems[] = $optItem;
+                foreach ($opt->getOptionItems() as $optItem) {
+                    $optionArrays[$opt->getID()][] = $optItem->getID();
+                    $optionItemLookup[$optItem->getID()] = $optItem;
+                    $optionItems[] = $optItem;
+                }
             }
         }
 
         $this->set('optionItems', $optionItems);
         $this->set('optionLookup', $optionLookup);
-        $this->set('optionItemLookup', $optionItemLookup);
 
         $optionArrays = array_values($optionArrays);
 
-        $comboOptions = StoreProductVariation::combinations($optionArrays);
+        $comboOptions = ProductVariation::combinations($optionArrays);
 
-        $checkedOptions = array();
+        $checkedOptions = [];
 
-        foreach($comboOptions as $option) {
+        foreach ($comboOptions as $option) {
             if (!is_array($option)) {
-                $checkedOptions[] = array($option);
+                $checkedOptions[] = [$option];
             } else {
-                $checkedOptions[] =$option;
+                $checkedOptions[] = $option;
             }
         }
 
@@ -170,12 +264,12 @@ class Products extends DashboardPageController
         $this->set('comboOptions', $comboOptions);
         $this->set('optionItemLookup', $optionItemLookup);
 
-        foreach($variations as $variation) {
+        foreach ($variations as $variation) {
             $options = $variation->getOptions();
-            $optionids = array();
+            $optionids = [];
 
-            foreach($options as $varoption) {
-                $option = $varoption->getOption();
+            foreach ($options as $varoption) {
+                $option = $varoption->getOptionItem();
 
                 if ($option) {
                     $optionids[] = $option->getID();
@@ -183,7 +277,7 @@ class Products extends DashboardPageController
             }
 
             sort($optionids);
-            $variationLookup[implode('_',$optionids)] = $variation;
+            $variationLookup[implode('_', $optionids)] = $variation;
         }
 
         $this->set('variations', $variations);
@@ -191,217 +285,328 @@ class Products extends DashboardPageController
 
         //populate "Groups" select box options
         $grouplist = StoreGroupList::getGroupList();
-        foreach($grouplist as $productgroup){
+        $productgroups = [];
+        foreach ($grouplist as $productgroup) {
             $productgroups[$productgroup->getGroupID()] = $productgroup->getGroupName();
         }
-        $this->set("productgroups",$productgroups);
+        $this->set("productgroups", $productgroups);
+
+        $typeList = ProductTypeList::getProductTypeList();
+
+        $producttypes = [];
+        foreach ($typeList as $type) {
+            $producttypes[$type->getTypeID()] = $type->getTypeName();
+        }
+
+        $this->set("producttypes", $producttypes);
 
         $gl = new GroupList();
         $gl->setItemsPerPage(1000);
         $gl->filterByAssignable();
-        $usergroups = $gl->get();
+        $usergroups = $gl->getResults();
 
-        $usergrouparray = array();
+        $usergrouparray = [];
 
-        foreach($usergroups as $ug) {
-            if ( $ug->gName != 'Administrators') {
+        foreach ($usergroups as $ug) {
+            if ('Administrators' != $ug->gName) {
                 $usergrouparray[$ug->gID] = $ug->gName;
             }
         }
+        $manufacturersList = ManufacturerList::getManufacturerList();
+
+        $this->set("manufacturersList", $manufacturersList);
+        $productmanufacturers = array("0" => t("None"));
+        foreach ($manufacturersList as $productmanufacturer) {
+            $productmanufacturers[$productmanufacturer->getID()] = $productmanufacturer->getName();
+        }
+        $this->set('manufacturers', $productmanufacturers);
+
+        $targetCID = Config::get('community_store.productPublishTarget');
+
+        $productPublishTarget = false;
+
+        if ($targetCID > 0) {
+            $parentPage = Page::getByID($targetCID);
+            $productPublishTarget = ($parentPage && !$parentPage->isError() && !$parentPage->isInTrash());
+        }
+
+        $this->set('productPublishTarget', $productPublishTarget);
+
+        $pageID = $product->getPageID();
+        $page = false;
+
+        if ($pageID) {
+            $page = Page::getByID($pageID);
+
+            if ($page->isError()) {
+                $page = false;
+            }
+        }
+        $this->set('page', $page);
 
         $this->set('pageTitle', t('Edit Product'));
         $this->set('usergroups', $usergrouparray);
+
+        $this->set('keywordsSearch', Session::get('communitystore.dashboard.products.keywords'));
+        $this->set('featuredSearch', Session::get('communitystore.dashboard.products.featured'));
+        $this->set('groupSearch', Session::get('communitystore.dashboard.products.group'));
+
+        if (method_exists($this, 'createBreadcrumb')) {
+            $this->setBreadcrumb($breacrumb = $this->getBreadcrumb() ?: $this->createBreadcrumb());
+            $breacrumb->add(new Item('#', $product->getName()));
+        }
     }
 
-
-    public function generate($pID,$templateID=null)
+    public function generate($pID, $templateID = null)
     {
-        StoreProduct::getByID($pID)->generatePage($templateID);
-        $this->redirect('/dashboard/store/products/edit',$pID);
+        $product = Product::getByID($pID);
+
+        if (!$product || !$this->token->validate('community_store')) {
+            return Redirect::to('/dashboard/store/products');
+        }
+
+        $product->generatePage($templateID);
+
+        return Redirect::to('/dashboard/store/products/edit', $pID);
     }
+
     public function duplicate($pID)
     {
-        $product = StoreProduct::getByID($pID);
+        $product = Product::getByID($pID);
         if (!$product) {
-            $this->redirect('/dashboard/store/products');
+            return Redirect::to('/dashboard/store/products');
         }
 
-        if ($this->post()) {
-            $newproduct = $product->duplicate($this->post('newName'), $this->post('newSKU'));
-            $this->redirect('/dashboard/store/products/edit/'. $newproduct->getID().'/duplicated');
+        if ($this->request->request->all() && $this->token->validate('community_store')) {
+            $newproduct = $product->duplicate($this->request->request->get('newName'), $this->request->request->get('newSKU'));
+            $this->flash('success', t('Product Duplicated'));
+
+            return Redirect::to('/dashboard/store/products/edit/' . $newproduct->getID());
         }
 
+        $this->requireAsset('community-store-dashboard');
         $this->set('pageTitle', t('Duplicate Product'));
         $this->set('product', $product);
-    }
+        $newProductName = $product->getName() . ' ' . t('(Copy)');
+        $this->set('newProductName', $newProductName);
 
+        if (method_exists($this, 'createBreadcrumb')) {
+            $this->setBreadcrumb($breacrumb = $this->getBreadcrumb() ?: $this->createBreadcrumb());
+            $breacrumb->add(new Item('#', $newProductName));
+        }
+    }
 
     public function delete($pID)
     {
-        $product = StoreProduct::getByID($pID);
-        if ($product) {
-            $product->remove();
+        if ($this->token->validate('community_store')) {
+            $product = Product::getByID($pID);
+            if ($product) {
+                $product->remove();
+            }
+            $this->flash('success', t('Product Removed'));
+
+            return Redirect::to('/dashboard/store/products');
         }
-        $this->redirect('/dashboard/store/products/removed');
+
+        $this->flash('success', t('Product Removed'));
+
+        return Redirect::to('/dashboard/store/products');
     }
+
     public function loadFormAssets()
     {
-        $this->requireAsset('core/file-manager');
-        $this->requireAsset('core/sitemap');
-        $this->requireAsset('css', 'select2');
-        $this->requireAsset('javascript', 'select2');
+        $this->requireAsset('community-store-dashboard');
 
-        $this->set('al', Core::make('helper/concrete/asset_library'));
+        $this->set('al', $this->app->make('helper/concrete/asset_library'));
 
         $this->requireAsset('css', 'communityStoreDashboard');
-        $this->requireAsset('javascript', 'communityStoreFunctions');
-        $this->requireAsset('css', 'select2');
-        $this->requireAsset('javascript', 'select2');
 
-        $attrList = StoreProductKey::getList();
-        $this->set('attribs',$attrList);
-        
+        $this->set('productAttributeCategory', Category::getByHandle('store_product'));
+
         $pageType = PageType::getByHandle("store_product");
-        $pageTemplates = $pageType->getPageTypePageTemplateObjects();
-        $templates = array();
-        foreach($pageTemplates as $pt){
-            $templates[$pt->getPageTemplateID()] = $pt->getPageTemplateName();
+        $templates = [];
+
+        $defaultTemplateID = 0;
+
+        if ($pageType) {
+            $pageTemplates = $pageType->getPageTypePageTemplateObjects();
+
+            foreach ($pageTemplates as $pt) {
+                $templates[$pt->getPageTemplateID()] = $pt->getPageTemplateName();
+            }
+
+            $defaultTemplateID = $pageType->getPageTypeDefaultPageTemplateID();
         }
-        $this->set('pageTemplates',$templates);
-        $taxClasses = array();
-        foreach(StoreTaxClass::getTaxClasses() as $taxClass){
+        $this->set('pageTemplates', $templates);
+        $this->set('defaultTemplateID', $defaultTemplateID);
+        $taxClasses = [];
+        foreach (TaxClass::getTaxClasses() as $taxClass) {
             $taxClasses[$taxClass->getID()] = $taxClass->getTaxClassName();
         }
-        $this->set('taxClasses',$taxClasses);
+        $this->set('taxClasses', $taxClasses);
+
+        $this->set('hideStockAvailabilityDates', Config::get('community_store.hideStockAvailabilityDates'));
+        $this->set('hideWholesalePrice', Config::get('community_store.hideWholesalePrice'));
+        $this->set('hideCostPrice', Config::get('community_store.hideCostPrice'));
+        $this->set('hideSize', Config::get('community_store::products.hideSize'));
+        $this->set('hideWeight', Config::get('community_store::products.hideWeight'));
+        $this->set('hideBarcode', Config::get('community_store::products.hideBarcode'));
+        $this->set('hideVariationPrices', Config::get('community_store.hideVariationPrices'));
+        $this->set('hideVariationShippingFields', Config::get('community_store.hideVariationShippingFields'));
+        $this->set('hideSalePrice', Config::get('community_store.hideSalePrice'));
+        $this->set('hideCustomerPriceEntry', Config::get('community_store.hideCustomerPriceEntry'));
+        $this->set('hideQuantityBasedPricing', Config::get('community_store.hideQuantityBasedPricing'));
+        $this->set('productDefaultActive', Config::get('community_store.productDefaultActive'));
+        $this->set('productDefaultShippingNo', Config::get('community_store.productDefaultShippingNo'));
+        $this->set('variationDefaultUnlimited', Config::get('community_store.variationDefaultUnlimited'));
+
+
     }
+
     public function save()
     {
-        $data = $this->post();
-        if($data['pID']){
-            $this->edit($data['pID']);
-        } else{
-            $this->add();
-        }
-        if ($this->post()) {
+        $this->requireAsset('community-store-dashboard');
+        $data = $this->request->request->all();
+
+        if ($data && $this->token->validate('community_store')) {
+            $payload = json_decode($this->request->get('variationJSON'), true);
+            if ($payload) {
+                $variations = [];
+                parse_str($payload, $variations);
+                $data = array_merge($data, $variations);
+            }
             $errors = $this->validate($data);
             $this->error = null; //clear errors
             $this->error = $errors;
             if (!$errors->has()) {
-                    
-                //save the product
-                $product = StoreProduct::saveProduct($data);
-                //save product attributes
-                $aks = StoreProductKey::getList();
-                foreach($aks as $uak) {
-                    $uak->saveAttributeForm($product);
+                $originalProduct = false;
+
+                if ($data['pID']) {
+                    $product = Product::getByID($data['pID']);
+                    $originalProduct = clone $product;
+                    $originalProduct->setID($data['pID']);
                 }
+
+                // if the save sent no options with variation inclusion, uncheck the variations box
+                if (isset($data['poIncludeVariations'])) {
+                    $allowVariations = false;
+
+                    foreach ($data['poIncludeVariations'] as $variationInclude) {
+                        if (1 == $variationInclude) {
+                            $allowVariations = true;
+                        }
+                    }
+
+                    if (!$allowVariations) {
+                        $data['pVariations'] = 0;
+                    }
+                }
+
+                $typeID = '';
+                if (isset($product)) {
+                    $type = $product->getType();
+                    if ($type) {
+                        $typeID = $type->getTypeID();
+                    }
+                }
+
+                //save the product
+                $product = Product::saveProduct($data);
+                //save product attributes
+
+                // only save attributes if product type hasn't changed during save
+                if (!isset($data['pType']) || (isset($data['pType']) && $data['pType'] == $typeID)) {
+                    $aks = ProductKey::getList();
+
+                    foreach ($aks as $uak) {
+                        $controller = $uak->getController();
+
+                        if (isset($this->request->request->get('akID')[$uak->getAttributeKeyID()])) {
+                            $value = $controller->createAttributeValueFromRequest();
+                            $product->setAttribute($uak, $value);
+                        } else {
+                            $product->setAttribute($uak, false);
+                        }
+                    }
+                }
+
                 //save images
-                StoreProductImage::addImagesForProduct($data,$product);
-                
+                ProductImage::addImagesForProduct($data, $product);
+
                 //save product groups
-                StoreProductGroup::addGroupsForProduct($data,$product);
-                
+                ProductGroup::addGroupsForProduct($data, $product);
+
                 //save product user groups
-                StoreProductUserGroup::addUserGroupsForProduct($data,$product);
-                
+                ProductUserGroup::addUserGroupsForProduct($data, $product);
+
                 //save product options
-                StoreProductOption::addProductOptions($data,$product);
-                
+                ProductOption::addProductOptions($data, $product);
+
                 //save files
-                StoreProductFile::addFilesForProduct($data,$product);
-                
+                ProductFile::addFilesForProduct($data, $product);
+
                 //save category locations
-                StoreProductLocation::addLocationsForProduct($data,$product);
+                ProductLocation::addLocationsForProduct($data, $product);
 
                 // save variations
-                StoreProductVariation::addVariations($data, $product);
+                ProductVariation::addVariations($data, $product);
 
                 // save related products
-                StoreProductRelated::addRelatedProducts($data, $product);
+                ProductRelated::addRelatedProducts($data, $product);
 
-                if($data['pID']){
-                    $this->redirect('/dashboard/store/products/edit/' . $product->getID(), 'updated');
+                ProductPriceTier::addPriceTiersForProduct($data, $product);
+
+                $imageUpdater = $this->app->make(ProductImageInfoUpdater::class);
+                $imageUpdater->applyToProduct($product);
+
+                $pageUpdater = $this->app->make(ProductPageMetadataUpdater::class);
+                $pageUpdater->applyToProduct($product);
+
+                //$product->reindex();
+
+                // create product event and dispatch
+                if (!$originalProduct) {
+                    $event = new ProductEvent($product);
+                    Events::dispatch(ProductEvent::PRODUCT_ADD, $event);
                 } else {
-                    $this->redirect('/dashboard/store/products/edit/' . $product->getID(), 'added');
+                    $event = new ProductEvent($originalProduct, $product);
+                    Events::dispatch(ProductEvent::PRODUCT_UPDATE, $event);
+                }
+
+                if ($data['pID']) {
+                    $this->flash('success', t('Product Updated'));
+                    return Redirect::to('/dashboard/store/products/edit/' . $product->getID());
+                } else {
+                    $this->flash('success', t('Product Added'));
+                    return Redirect::to('/dashboard/store/products/edit/' . $product->getID());
                 }
             }//if no errors
         }//if post
     }
+
     public function validate($args)
     {
-        $e = Core::make('helper/validation/error');
-        
-        if($args['pName']==""){
+        $e = $this->app->make('helper/validation/error');
+
+        if ("" == $args['pName']) {
             $e->add(t('Please enter a Product Name'));
         }
-        if(strlen($args['pName']) > 255){
+        if (strlen($args['pName']) > 255) {
             $e->add(t('The Product Name can not be greater than 255 Characters'));
         }
-        if(!is_numeric($args['pPrice']) && !$args['pCustomerPrice']){
-            $e->add(t('The Price must be set, and numeric'));
-        }
-        if(!is_numeric($args['pQty']) && !$args['pQtyUnlim']){
+
+        if (!isset($args['pQty']) && !$args['pQtyUnlim']) {
             $e->add(t('The Quantity must be set, and numeric'));
         }
-        if(!is_numeric($args['pWidth'])){
-            $e->add(t('The Product Width must be a number'));
-        }
-        if(!is_numeric($args['pHeight'])){
-            $e->add(t('The Product Height must be a number'));
-        }
-        if(!is_numeric($args['pLength'])){
-            $e->add(t('The Product Length must be a number'));
-        }
-        if(!is_numeric($args['pWeight'])){
-            $e->add(t('The Product Weight must be a number'));
-        }
-        
-        return $e;
-        
-    }
-    
-    // GROUPS PAGE
-    public function groups()
-    {
-        $grouplist = StoreGroupList::getGroupList();
-        $this->set("grouplist",$grouplist);
-        $this->requireAsset('css', 'communityStoreDashboard');
-        $this->requireAsset('javascript', 'communityStoreFunctions');
-    }
-    public function groupadded()
-    {
-        $this->set('success',"Product Group Created");
-        $this->groups();
-    }
-    public function addgroup()
-    {
-        $this->groups();
-        $this->error = null; //clear errors
-        $errors = $this->validateGroup($this->post());
-        $this->error = $errors;
-        if (!$errors->has()) {
-            StoreGroup::add($this->post('groupName'));
-            $this->redirect('/dashboard/store/products/', 'groupadded');
-        }
-    }
-    public function editgroup($gID)
-    {
-        StoreGroup::getByID($gID)->update($this->post('gName'));
-    }
-    public function validateGroup($args)
-    {
-        $e = Core::make('helper/validation/error');
-        
-        if($args['groupName']==""){
-            $e->add(t('Please enter a Group Name'));
-        }
-        if(strlen($args['groupName']) > 100){
-            $e->add(t('A Group Name can not be more than 100 characters'));
-        }
+
         return $e;
     }
-    public function deletegroup($gID)
+
+    protected function getHeaderSearch($groupList, $gID)
     {
-        StoreGroup::getByID($gID)->delete();
+        if (!isset($this->headerSearch)) {
+            $this->headerSearch = $this->app->make(ElementManager::class)->get('products/search', 'community_store', ['groupList'=>$groupList, 'gID'=>$gID]);
+        }
+        return $this->headerSearch;
     }
 }

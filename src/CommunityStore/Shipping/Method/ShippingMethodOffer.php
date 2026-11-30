@@ -1,7 +1,7 @@
 <?php
 namespace Concrete\Package\CommunityStore\Src\CommunityStore\Shipping\Method;
 
-use Concrete\Package\CommunityStore\Src\CommunityStore\Cart\Cart as StoreCart;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Cart\Cart;
 
 class ShippingMethodOffer
 {
@@ -45,8 +45,8 @@ class ShippingMethodOffer
         $this->key = $key;
     }
 
-
-    public function getLabel() {
+    public function getLabel()
+    {
         if ($this->getOfferLabel()) {
             return $this->getOfferLabel();
         } else {
@@ -91,26 +91,28 @@ class ShippingMethodOffer
      */
     public function getRate()
     {
-        return $this->rate ;
+        return $this->rate;
     }
-
 
     public function getDiscountedRate()
     {
-        $discounts = StoreCart::getDiscounts();
+        $discounts = Cart::getDiscounts();
         $deduct = 0;
         $percentage = 1;
 
         if (!empty($discounts)) {
             foreach ($discounts as $discount) {
-                if($discount->getDeductFrom() == 'shipping') {
-
-                    if ($discount->getDeductType() == 'value') {
+                if ($discount->getDeductFrom() == 'shipping') {
+                    if ($discount->getDeductType() == 'value' || $discount->getDeductType() ==  'value_all') {
                         $deduct += $discount->getValue();
                     }
 
                     if ($discount->getDeductType() == 'percentage') {
                         $percentage -= ($discount->getPercentage() / 100);
+                    }
+
+                    if ($discount->getDeductType() == 'fixed') {
+                        return $discount->getValue();
                     }
                 }
             }
@@ -143,5 +145,4 @@ class ShippingMethodOffer
     {
         $this->rateID = $rateID;
     }
-
 }

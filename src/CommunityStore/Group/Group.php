@@ -1,22 +1,24 @@
 <?php
 namespace Concrete\Package\CommunityStore\Src\CommunityStore\Group;
 
-use Database;
+use Doctrine\ORM\Mapping as ORM;
+use Concrete\Core\Support\Facade\DatabaseORM as dbORM;
+use Doctrine\Common\Collections\ArrayCollection;
 
 /**
- * @Entity
- * @Table(name="CommunityStoreGroups")
+ * @ORM\Entity
+ * @ORM\Table(name="CommunityStoreGroups")
  */
 class Group
 {
-    /** 
-     * @Id @Column(type="integer") 
-     * @GeneratedValue 
+    /**
+     * @ORM\Id @ORM\Column(type="integer")
+     * @ORM\GeneratedValue
      */
     protected $gID;
 
     /**
-     * @Column(type="string")
+     * @ORM\Column(type="string")
      */
     protected $groupName;
 
@@ -29,21 +31,45 @@ class Group
     {
         return $this->groupName;
     }
+
+    public function getID()
+    {
+        return $this->gID;
+    }
+
     public function getGroupID()
     {
         return $this->gID;
     }
 
+    /**
+     * @ORM\OneToMany(targetEntity="Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductGroup", mappedBy="group",cascade={"persist"}))
+     * @ORM\OrderBy({"sortOrder" = "ASC"})
+     */
+    protected $products;
+
+    public function getProducts()
+    {
+        return $this->products;
+    }
+
+    public function __construct()
+    {
+        $this->products = new ArrayCollection();
+    }
+
     public static function getByID($gID)
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
+
         return $em->find(get_called_class(), $gID);
     }
 
     public static function getByName($gName)
     {
-        $em = \ORM::entityManager();
-        return $em->getRepository(get_class())->findOneBy(array('groupName' => $gName));
+        $em = dbORM::entityManager();
+
+        return $em->getRepository(__CLASS__)->findOneBy(['groupName' => $gName]);
     }
 
     public static function add($groupName)
@@ -65,14 +91,14 @@ class Group
 
     public function save()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->persist($this);
         $em->flush();
     }
 
     public function delete()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->remove($this);
         $em->flush();
     }

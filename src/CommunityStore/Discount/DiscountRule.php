@@ -1,99 +1,173 @@
 <?php
 namespace Concrete\Package\CommunityStore\Src\CommunityStore\Discount;
 
-use Database;
-use Doctrine\ORM\Mapping\OneToMany;
+use Concrete\Core\User\User;
+use Doctrine\ORM\Mapping as ORM;
+use Concrete\Core\Support\Facade\Application;
 use Doctrine\Common\Collections\ArrayCollection;
+use Concrete\Core\Support\Facade\DatabaseORM as dbORM;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Cart\Cart;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Utilities\Price;
 
 /**
- * @Entity
- * @Table(name="CommunityStoreDiscountRules")
+ * @ORM\Entity
+ * @ORM\Table(name="CommunityStoreDiscountRules")
  */
 class DiscountRule
 {
     /**
-     * @Id @Column(type="integer")
-     * @GeneratedValue
+     * @ORM\Id @ORM\Column(type="integer")
+     * @ORM\GeneratedValue
      */
     protected $drID;
 
     /**
-     * @Column(type="string")
+     * @ORM\Column(type="string")
      */
     protected $drName;
 
     /**
-     * @Column(type="boolean")
+     * @ORM\Column(type="boolean")
      */
     protected $drEnabled;
 
     /**
-     * @Column(type="string", length=255,nullable=true)
+     * @ORM\Column(type="string", length=255,nullable=true)
      */
     protected $drDisplay;
 
     /**
-     * @Column(type="text")
+     * @ORM\Column(type="text")
      */
     protected $drDescription;
 
     /**
-     * @Column(type="string", length=20)
+     * @ORM\Column(type="string", length=20)
      */
     protected $drDeductType;
 
     /**
-     * @Column(type="decimal", precision=10, scale=2,nullable=true)
+     * @ORM\Column(type="decimal", precision=10, scale=2,nullable=true)
      */
     protected $drValue;
 
     /**
-     * @Column(type="decimal", precision=5, scale=2,nullable=true)
+     * @ORM\Column(type="decimal", precision=5, scale=2,nullable=true)
      */
     protected $drPercentage;
 
     /**
-     * @Column(type="string", length=20)
+     * @ORM\Column(type="string", length=20)
      */
     protected $drDeductFrom;
 
     /**
-     * @Column(type="string", length=20)
+     * @ORM\Column(type="string", length=20)
      */
     protected $drTrigger;
 
     /**
-     * @Column(type="boolean")
+     * @ORM\Column(type="boolean")
      */
     protected $drSingleUseCodes;
 
     /**
-     * @Column(type="string",nullable=true)
+     * @ORM\Column(type="string",nullable=true)
      */
     protected $drCurrency;
 
     /**
-     * @Column(type="datetime",nullable=true)
+     * @ORM\Column(type="datetime",nullable=true)
      */
     protected $drValidFrom;
 
     /**
-     * @Column(type="datetime",nullable=true)
+     * @ORM\Column(type="datetime",nullable=true)
      */
     protected $drValidTo;
 
     /**
-     * @Column(type="datetime")
+     * @ORM\Column(type="string",nullable=true)
+     */
+    protected $drProductGroups;
+
+    /**
+     * @ORM\Column(type="string",nullable=true)
+     */
+    protected $drUserGroups;
+
+    /**
+     * @ORM\Column(type="decimal", precision=5, scale=2,nullable=true)
+     */
+    protected $drQuantity;
+
+    /**
+     * @ORM\Column(type="decimal", precision=5, scale=2,nullable=true)
+     */
+    protected $drMaximumQuantity;
+
+    /**
+    * @ORM\Column(type="boolean")
+    */
+    protected $drDiscountSalePrices;
+
+    /**
+     * @ORM\Column(type="datetime")
      */
     protected $drDateAdded;
 
     /**
-     * @Column(type="datetime",nullable=true)
+     * @ORM\Column(type="datetime",nullable=true)
      */
     protected $drDeleted;
 
+    //  Used to temporarily store the calculated total of matching products (when product groups used)
+    protected $applicableTotal;
+
+    public function getApplicableTotal()
+    {
+        return $this->applicableTotal;
+    }
+
+    public function setApplicableTotal($applicableTotal)
+    {
+        $this->applicableTotal = $applicableTotal;
+    }
+
+    public function returnDiscountedPrice()
+    {
+        if ($this->getDeductFrom() == 'subtotal') {
+            if ($this->getDeductType() == 'percentage') {
+                $applicableTotal = $this->getApplicableTotal();
+
+                if (false != $applicableTotal) {
+                    return round($applicableTotal - ($this->getPercentage() / 100 * $applicableTotal), 2);
+                }
+            }
+
+            if ($this->getDeductType() == 'value_all') {
+                $applicableTotal = $this->getApplicableTotal();
+
+                if (false != $applicableTotal) {
+                    return $applicableTotal - $this->getValue();
+                }
+            }
+
+            if ($this->getDeductType() == 'fixed') {
+                return $this->getValue();
+            }
+        }
+
+        return false;
+    }
+
+    public function returnFormattedDiscountedPrice()
+    {
+        return Price::format($this->returnDiscountedPrice());
+    }
+
     /**
-     * @OneToMany(targetEntity="Concrete\Package\CommunityStore\Src\CommunityStore\Discount\DiscountCode", mappedBy="discountRule")
+     * @ORM\OneToMany(targetEntity="Concrete\Package\CommunityStore\Src\CommunityStore\Discount\DiscountCode", mappedBy="discountRule")
      */
     private $codes;
 
@@ -108,6 +182,7 @@ class DiscountRule
     public function __construct()
     {
         $this->codes = new ArrayCollection();
+        $this->applicableTotal = false;
     }
 
     /**
@@ -269,7 +344,7 @@ class DiscountRule
 
     public function requiresCode()
     {
-        return $this->drTrigger == 'code';
+        return 'code' == $this->drTrigger;
     }
 
     /**
@@ -342,6 +417,76 @@ class DiscountRule
     }
 
     /**
+     * @return array
+     */
+    public function getProductGroups()
+    {
+        return $this->drProductGroups ? explode(',', $this->drProductGroups) : [];
+    }
+
+    /**
+     * @param array $drProductGroups
+     */
+    public function setProductGroups($drProductGroups)
+    {
+        if (is_array($drProductGroups)) {
+            $this->drProductGroups = implode(',', $drProductGroups);
+        } else {
+            $this->drProductGroups = '';
+        }
+    }
+
+    /**
+     * @return array
+     */
+    public function getUserGroups()
+    {
+        return $this->drUserGroups ? explode(',', $this->drUserGroups) : [];
+    }
+
+    /**
+     * @param array $drUserGroups
+     */
+    public function setUserGroups($drUserGroups)
+    {
+        if (is_array($drUserGroups)) {
+            $this->drUserGroups = implode(',', $drUserGroups);
+        } else {
+            $this->drUserGroups = '';
+        }
+    }
+
+    public function getQuantity()
+    {
+        return $this->drQuantity;
+    }
+
+    public function setQuantity($drQuantity)
+    {
+        $this->drQuantity = $drQuantity;
+    }
+
+    public function getMaximumQuantity()
+    {
+        return $this->drMaximumQuantity;
+    }
+
+    public function setMaximumQuantity($drMaximumQuantity)
+    {
+        $this->drMaximumQuantity = $drMaximumQuantity;
+    }
+
+    public function getDiscountSalePrices()
+    {
+        return (bool)$this->drDiscountSalePrices;
+    }
+
+    public function setDiscountSalePrices($drDiscountSalePrices)
+    {
+        $this->drDiscountSalePrices = $drDiscountSalePrices;
+    }
+
+    /**
      * @return mixed
      */
     public function getDateAdded()
@@ -381,85 +526,172 @@ class DiscountRule
             return $display;
         } else {
             if ($this->drDeductType == 'percentage') {
-                return $this->drPercentage . ' ' . t('off');
+                return tc('DiscountPercentage', '%s off', $this->drPercentage);
             }
 
             if ($this->drDeductType == 'value') {
-                return StorePrice::format($this->drValue) . ' ' . t('off');
+                return tc('DiscountAmount', '%s off', Price::format($this->drValue));
             }
         }
+
+        return '';
     }
 
     public static function getByID($drID)
     {
-        $em = \ORM::entityManager();
-        return $em->find(get_class(), $drID);
+        $em = dbORM::entityManager();
+
+        return $em->find(__CLASS__, $drID);
     }
 
     public static function discountsWithCodesExist()
     {
-        $app = \Concrete\Core\Support\Facade\Application::getFacadeApplication();
+        $app = Application::getFacadeApplication();
         $db = $app->make('database')->connection();
-        $data = $db->GetRow("SELECT count(*) as codecount FROM CommunityStoreDiscountRules WHERE drEnabled =1 and drTrigger = 'code' "); // TODO
+        $data = $db->GetRow("SELECT count(*) as codecount FROM CommunityStoreDiscountRules WHERE drEnabled =1 and drTrigger = 'code' ");
 
         return $data['codecount'] > 0;
     }
 
-    public static function findAutomaticDiscounts($user = null, $productlist = array())
+    public static function findAutomaticDiscounts($cartItems = false)
     {
-        $app = \Concrete\Core\Support\Facade\Application::getFacadeApplication();
+        $app = Application::getFacadeApplication();
         $db = $app->make('database')->connection();
-        $result = $db->query("SELECT * FROM CommunityStoreDiscountRules
+        $result = $db->query("SELECT drID FROM CommunityStoreDiscountRules
               WHERE drEnabled = 1
               AND drDeleted IS NULL
               AND drTrigger = 'auto'
               AND (drPercentage > 0 or drValue  > 0)
               AND (drValidFrom IS NULL OR drValidFrom <= NOW())
               AND (drValidTo IS NULL OR drValidTo > NOW())
+              ORDER BY drPercentage DESC, drValue DESC
               ");
 
-        $discounts = array();
-        while ($row = $result->fetchRow()) {
-            $discounts[] = self::getByID($row['drID']);
+        return self::filterDiscounts($result, $cartItems);
+    }
+
+
+    public static function findDiscountRuleByCode($code, $cartItems = false)
+    {
+        $app = Application::getFacadeApplication();
+        $db = $app->make('database')->connection();
+
+        $result = $db->query("SELECT dr.drID FROM CommunityStoreDiscountCodes as dc, CommunityStoreDiscountRules as dr WHERE 
+        dc.drID = dr.drID
+        and dcCode = ?
+        AND oID IS NULL
+        AND drDeleted IS NULL
+        AND drEnabled = '1'
+        AND drTrigger = 'code'
+        AND (drValidFrom IS NULL OR drValidFrom <= NOW())
+        AND (drValidTo IS NULL OR drValidTo > NOW()) GROUP BY dr.drID", [$code]);
+
+        return self::filterDiscounts($result, $cartItems);
+    }
+
+
+    private static function filterDiscounts($result, $cartItems = false) {
+        $user = app(User::class);
+
+        $discounts = [];
+
+        if (!$cartItems) {
+            $cartItems = \Concrete\Core\Support\Facade\Session::get('communitystore.cart');
+        }
+
+        while ($row = $result->fetch()) {
+            $discountRule = self::getByID($row['drID']);
+
+            if (!$discountRule) {
+                continue;
+            }
+
+            $include = true;
+
+            $discountUserGroups =  $discountRule->getUserGroups();
+
+            if (count($discountUserGroups) > 0) {
+                $userGroups = $user->getUserGroups();
+
+                $matching = array_intersect($userGroups, $discountUserGroups);
+
+                if (0 == count($matching)) {
+                    $include = false;
+                }
+            }
+
+            if ($include) {
+                if ($discountRule->getQuantity() > 0 || $discountRule->getMaximumQuantity() > 0) {
+                    $include = false;
+                    $count = 0;
+
+                    if (is_array($cartItems)) {
+                        $discountProductGroups = $discountRule->getProductGroups();
+
+                        if (!empty($discountProductGroups)) {
+                            foreach ($cartItems as $ci) {
+                                if ($ci['product']['object']) {
+                                    $groupids = $ci['product']['object']->getGroupIDs();
+                                    if (count(array_intersect($discountProductGroups, $groupids)) > 0) {
+
+                                        if ($ci['product']['object']) {
+                                            $multiplier = $ci['product']['object']->getNumberItems();
+                                        }
+
+                                        if (!$multiplier) {
+                                            $multiplier = 1;
+                                        }
+
+                                        $count += $ci['product']['qty'] * $multiplier;
+                                    }
+                                }
+                            }
+                        } else {
+                            foreach ($cartItems as $ci) {
+
+                                if ($ci['product']['object']) {
+                                    $multiplier = $ci['product']['object']->getNumberItems();
+                                }
+
+                                if (!$multiplier) {
+                                    $multiplier = 1;
+                                }
+
+                                $count += $ci['product']['qty'] * $multiplier;
+                            }
+                        }
+                    }
+
+                    if ($count >= $discountRule->getQuantity()) {
+                        $include = true;
+                    }
+
+                    if ($discountRule->getMaximumQuantity() && ($count > $discountRule->getMaximumQuantity())) {
+                        $include = false;
+                    }
+                }
+            }
+
+            if ($include) {
+                $discounts[] = $discountRule;
+            }
         }
 
         return $discounts;
     }
 
+
+
     public function retrieveStatistics()
     {
-        $app = \Concrete\Core\Support\Facade\Application::getFacadeApplication();
+        $app = Application::getFacadeApplication();
         $db = $app->make('database')->connection();
-        $r = $db->query("select count(*) as total, COUNT(CASE WHEN oID is NULL THEN 1 END) AS available from CommunityStoreDiscountCodes where drID = ?", array($this->drID));
-        $r = $r->fetchRow();
+        $r = $db->query("select count(*) as total, COUNT(CASE WHEN oID is NULL THEN 1 END) AS available from CommunityStoreDiscountCodes where drID = ?", [$this->drID]);
+        $r = $r->fetch();
         $this->totalCodes = $r['total'];
         $this->availableCodes = $r['available'];
 
         return $r;
-    }
-
-    public static function findDiscountRuleByCode($code, $user = null)
-    {
-        $app = \Concrete\Core\Support\Facade\Application::getFacadeApplication();
-        $db = $app->make('database')->connection();
-
-        $result = $db->query("SELECT * FROM CommunityStoreDiscountCodes as dc
-        LEFT JOIN CommunityStoreDiscountRules as dr on dc.drID = dr.drID
-        WHERE dcCode = ?
-        AND oID IS NULL
-        AND drDeleted IS NULL
-        AND  drEnabled = '1'
-        AND drTrigger = 'code'
-        AND (drValidFrom IS NULL OR drValidFrom <= NOW())
-        AND (drValidTo IS NULL OR drValidTo > NOW())", array($code));
-
-        $discounts = array();
-
-        while ($row = $result->fetchRow()) {
-            $discounts[] = self::getByID($row['drID']);
-        }
-
-        return $discounts;
     }
 
     public static function add($data)
@@ -473,8 +705,7 @@ class DiscountRule
 
     public static function loadData($discountRule, $data)
     {
-
-        if ($data['drDeductType'] == 'percentage') {
+        if ('percentage' == $data['drDeductType']) {
             $data['drValue'] = null;
         } else {
             $data['drPercentage'] = null;
@@ -487,25 +718,29 @@ class DiscountRule
         $discountRule->setDeductFrom($data['drDeductFrom']);
         $discountRule->setPercentage($data['drPercentage']);
         $discountRule->setValue($data['drValue']);
-        $discountRule->setSingleUseCodes($data['drSingleUseCodes'] ? true : false);
+        $discountRule->setSingleUseCodes(isset($data['drSingleUseCodes']) && $data['drSingleUseCodes']  ? true : false);
         $discountRule->setTrigger($data['drTrigger']);
         $discountRule->setDescription($data['drDescription']);
         $discountRule->setDateAdded(new \DateTime());
+        $discountRule->setProductGroups(isset($data['drProductGroups']) ? $data['drProductGroups'] : '');
+        $discountRule->setUserGroups(isset($data['drUserGroups']) ? $data['drUserGroups'] : '');
+        $discountRule->setQuantity($data['drQuantity'] ? $data['drQuantity'] : null);
+        $discountRule->setMaximumQuantity($data['drMaximumQuantity'] ? $data['drMaximumQuantity'] : null);
+        $discountRule->setDiscountSalePrices($data['drDiscountSalePrices'] ? true : false);
 
-        if ($data['validFrom'] == 1) {
-            $from = new \DateTime($data['drValidFrom_dt'] . ' ' . $data['drValidFrom_h'] . ':' . $data['drValidFrom_m']. (isset($data['drValidFrom_a']) ? $data['drValidFrom_a'] : ''));
+        if (1 == $data['validFrom']) {
+            $from = new \DateTime($data['drValidFrom_dt'] . ' ' . $data['drValidFrom_h'] . ':' . $data['drValidFrom_m'] . (isset($data['drValidFrom_a']) ? $data['drValidFrom_a'] : ''));
             $discountRule->setValidFrom($from);
         } else {
             $discountRule->setValidFrom(null);
         }
 
-        if ($data['validTo'] == 1) {
-            $to = new \DateTime($data['drValidTo_dt'] . ' ' . $data['drValidTo_h'] . ':' . $data['drValidTo_m']. (isset($data['drValidTo_a']) ? $data['drValidTo_a'] : ''));
+        if (1 == $data['validTo']) {
+            $to = new \DateTime($data['drValidTo_dt'] . ' ' . $data['drValidTo_h'] . ':' . $data['drValidTo_m'] . (isset($data['drValidTo_a']) ? $data['drValidTo_a'] : ''));
             $discountRule->setValidTo($to);
         } else {
             $discountRule->setValidTo(null);
         }
-
     }
 
     public static function edit($drID, $data)
@@ -524,15 +759,22 @@ class DiscountRule
 
     public function save()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->persist($this);
         $em->flush();
     }
 
     public function delete()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->remove($this);
         $em->flush();
+    }
+
+    public static function getRules()
+    {
+        $em = dbORM::entityManager();
+        $rules = $em->getRepository(get_called_class())->findAll();
+        return $rules;
     }
 }

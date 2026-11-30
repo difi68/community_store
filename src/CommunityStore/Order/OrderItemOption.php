@@ -1,35 +1,52 @@
 <?php
 namespace Concrete\Package\CommunityStore\Src\CommunityStore\Order;
 
-use Database;
+use Doctrine\ORM\Mapping as ORM;
+use Concrete\Core\Support\Facade\DatabaseORM as dbORM;
 
 /**
- * @Entity
- * @Table(name="CommunityStoreOrderItemOptions")
+ * @ORM\Entity
+ * @ORM\Table(name="CommunityStoreOrderItemOptions")
  */
 class OrderItemOption
 {
     /**
-     * @Id @Column(type="integer")
-     * @GeneratedValue
+     * @ORM\Id @ORM\Column(type="integer")
+     * @ORM\GeneratedValue
      */
     protected $oioID;
 
     /**
-     * @ManyToOne(targetEntity="Concrete\Package\CommunityStore\Src\CommunityStore\Order\OrderItem")
-     * @JoinColumn(name="oiID", referencedColumnName="oiID", onDelete="CASCADE")
+     * @ORM\ManyToOne(targetEntity="Concrete\Package\CommunityStore\Src\CommunityStore\Order\OrderItem")
+     * @ORM\JoinColumn(name="oiID", referencedColumnName="oiID", onDelete="CASCADE")
      */
     protected $orderItem;
 
     /**
-     * @Column(type="string")
+     * @ORM\Column(type="string")
      */
     protected $oioKey;
 
     /**
-     * @Column(type="text")
+     * @ORM\Column(type="string", nullable=true)
+     */
+    protected $oioHandle;
+
+    /**
+     * @ORM\Column(type="text")
      */
     protected $oioValue;
+
+    /**
+     * @ORM\Column(type="decimal", precision=10, scale=2, nullable=true)
+     */
+    protected $oioPriceAdjust;
+
+    /**
+     * @ORM\Column(type="decimal", precision=10, scale=2, nullable=true)
+     */
+    protected $oioWeightAdjust;
+
 
     /**
      * @return mixed
@@ -72,6 +89,14 @@ class OrderItemOption
     }
 
     /**
+     * @param mixed $oioHandle
+     */
+    public function setOrderItemOptionHandle($oioHandle)
+    {
+        $this->oioHandle = $oioHandle;
+    }
+
+    /**
      * @return mixed
      */
     public function getOrderItemOptionValue()
@@ -87,22 +112,65 @@ class OrderItemOption
         $this->oioValue = $oioValue;
     }
 
+    /**
+     * @return mixed
+     */
+    public function getOrderItemOptionHandle()
+    {
+        return $this->oioHandle;
+    }
+
+    /**
+     * @return mixed
+     */
+    public function getOrderItemOptionPriceAdjust()
+    {
+        return $this->oioPriceAdjust;
+    }
+
+    /**
+     * @param mixed $oioPriceAdjust
+     */
+    public function setOrderItemOptionPriceAdjust($priceAdjust)
+    {
+        $this->oioPriceAdjust = $priceAdjust;
+    }
+
+    /**
+     * @return mixed
+     */
+    public function getOrderItemOptionWeightAdjust()
+    {
+        return $this->oioWeightAdjust;
+    }
+
+    /**
+     * @param mixed $oioWeightAdjust
+     */
+    public function setOrderItemOptionWeightAdjust($weightAdjust)
+    {
+        $this->oioWeightAdjust = $weightAdjust;
+    }
+
+
+
     public static function getByID($oioID)
     {
-        $em = \ORM::entityManager();
-        return $em->find(get_class(), $oioID);
+        $em = dbORM::entityManager();
+
+        return $em->find(__CLASS__, $oioID);
     }
 
     public function save()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->persist($this);
         $em->flush();
     }
 
     public function delete()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->remove($this);
         $em->flush();
     }

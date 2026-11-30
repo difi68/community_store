@@ -1,71 +1,97 @@
 <?php
 namespace Concrete\Package\CommunityStore\Src\CommunityStore\Order;
 
-use Database;
-use Concrete\Package\CommunityStore\Src\CommunityStore\Order\Order as StoreOrder;
-use Concrete\Package\CommunityStore\Src\CommunityStore\Order\OrderItemOption as StoreOrderItemOption;
-use Concrete\Package\CommunityStore\Src\CommunityStore\Product\Product as StoreProduct;
-use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductOption\ProductOption as StoreProductOption;
-use \Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductOption\ProductOptionItem as StoreProductOptionItem;
+use Doctrine\ORM\Mapping as ORM;
+use Concrete\Core\Support\Facade\Database;
+use Concrete\Core\Support\Facade\Application;
+use Doctrine\Common\Collections\ArrayCollection;
+use Concrete\Core\Support\Facade\DatabaseORM as dbORM;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\Product;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductOption\ProductOption;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Product\ProductOption\ProductOptionItem;
 
 /**
- * @Entity
- * @Table(name="CommunityStoreOrderItems")
+ * @ORM\Entity
+ * @ORM\Table(name="CommunityStoreOrderItems")
  */
 class OrderItem
 {
     /**
-     * @Id @Column(type="integer")
-     * @GeneratedValue
+     * @ORM\Id @ORM\Column(type="integer")
+     * @ORM\GeneratedValue
      */
     protected $oiID;
 
     /**
-     * @Column(type="integer")
+     * @ORM\Column(type="integer")
      */
     protected $pID;
 
+    /**
+     * @ORM\Column(type="integer", nullable=true)
+     */
+    protected $pvID;
 
     /**
-     * @ManyToOne(targetEntity="Concrete\Package\CommunityStore\Src\CommunityStore\Order\Order")
-     * @JoinColumn(name="oID", referencedColumnName="oID", onDelete="CASCADE")
+     * @ORM\ManyToOne(targetEntity="Concrete\Package\CommunityStore\Src\CommunityStore\Order\Order", inversedBy="orderItems")
+     * @ORM\JoinColumn(name="oID", referencedColumnName="oID", onDelete="CASCADE")
      */
     protected $order;
 
     /**
-     * @Column(type="string")
+     * @ORM\OneToMany(targetEntity="Concrete\Package\CommunityStore\Src\CommunityStore\Order\OrderItemOption", mappedBy="orderItem",cascade={"persist"}))
+     */
+    protected $orderItemOptions;
+
+    public function getOrderItemOptions()
+    {
+        return $this->orderItemOptions;
+    }
+
+    public function __construct()
+    {
+        $this->orderItemOptions = new ArrayCollection();
+    }
+
+    /**
+     * @ORM\Column(type="string")
      */
     protected $oiProductName;
 
     /**
-     * @Column(type="string")
+     * @ORM\Column(type="string", nullable=true)
      */
     protected $oiSKU;
 
     /**
-     * @Column(type="decimal", precision=10, scale=4)
+     * @ORM\Column(type="decimal", precision=10, scale=4)
      */
     protected $oiPricePaid;
 
     /**
-     * @Column(type="decimal", precision=10, scale=4)
+     * @ORM\Column(type="string", nullable=true)
      */
     protected $oiTax;
 
     /**
-     * @Column(type="decimal", precision=10, scale=4)
+     * @ORM\Column(type="string", nullable=true)
      */
     protected $oiTaxIncluded;
 
     /**
-     * @Column(type="string")
+     * @ORM\Column(type="string", nullable=true)
      */
     protected $oiTaxName;
 
     /**
-     * @Column(type="integer")
+     * @ORM\Column(type="decimal", precision=12, scale=4)
      */
     protected $oiQty;
+
+    /**
+     * @ORM\Column(type="string",nullable=true)
+     */
+    protected $oiQtyLabel;
 
     /**
      * @return mixed
@@ -174,23 +200,86 @@ class OrderItem
     /**
      * @return mixed
      */
+    public function getQuantity() {
+        return round($this->oiQty, 4);
+    }
+
+    /**
+     * @deprecated
+     */
     public function getQty()
     {
-        return $this->oiQty;
+       return $this->getQuantity();
     }
 
     /**
      * @param mixed $oiQty
      */
-    public function setQty($oiQty)
+    public function setQuantity($oiQty)
     {
         $this->oiQty = $oiQty;
     }
 
+    /**
+     * @deprecated
+     */
+    public function setQty($oiQty)
+    {
+        $this->setQuantity($oiQty);
+    }
 
-    public function setProductID($productid) {
+    /**
+     * @return mixed
+     */
+    public function getQuantityLabel()
+    {
+        return $this->oiQtyLabel;
+    }
+
+    /**
+     * @deprecated
+     */
+    public function getQtyLabel()
+    {
+        return $this->getQuantityLabel();
+    }
+
+    /**
+     * @param mixed $oiQtyLabel
+     */
+    public function setQuantityLabel($oiQtyLabel)
+    {
+        $this->oiQtyLabel = $oiQtyLabel;
+    }
+
+    /**
+     * @deprecated
+     */
+    public function setQtyLabel($oiQtyLabel)
+    {
+        $this->setQuantityLabel($oiQtyLabel);
+    }
+
+    public function setProductID($productid)
+    {
         $this->pID = $productid;
     }
+
+    public function getProductID()
+    {
+        return $this->pID;
+    }
+
+    public function setVariationID($variationID)
+    {
+        $this->pvID = $variationID;
+    }
+
+    public function getVariationID()
+    {
+        return $this->pvID;
+    }
+
 
     /**
      * @return mixed
@@ -210,39 +299,33 @@ class OrderItem
 
     public static function getByID($oiID)
     {
-        $em = \ORM::entityManager();
-        return $em->find(get_class(), $oiID);
+        $em = dbORM::entityManager();
+
+        return $em->find(__CLASS__, $oiID);
     }
 
     public static function add($data, $oID, $tax = 0, $taxIncluded = 0, $taxName = '', $adjustRatio = 1)
     {
+        $app = Application::getFacadeApplication();
+        $csm = $app->make('cs/helper/multilingual');
+
         $product = $data['product']['object'];
 
-        $productName = $product->getName();
-        
+        $productName = $csm->t($product->getName(), 'productName', $product->getID());
+        $qty = $data['product']['qty'];
+
         if (isset($data['product']['customerPrice'])) {
             $productPrice = $data['product']['customerPrice'];
         } else {
-            $productPrice = $product->getActivePrice();
+            $productPrice = $product->getActivePrice($qty);
         }
+
+        $qtyLabel = $csm->t($product->getQtyLabel(), 'productQuantityLabel', $product->getID());
 
         $sku = $product->getSKU();
-        $qty = $data['product']['qty'];
-
-        $inStock = $product->getQty();
-        $newStock = $inStock - $qty;
-
         $variation = $product->getVariation();
 
-        if ($variation) {
-            if (!$variation->isUnlimited()) {
-                $product->updateProductQty($newStock);
-            }
-        } elseif (!$product->isUnlimited()) {
-            $product->updateProductQty($newStock);
-        }
-
-        $order = StoreOrder::getByID($oID);
+        $order = Order::getByID($oID);
 
         $orderItem = new self();
         $orderItem->setProductName($productName);
@@ -251,86 +334,92 @@ class OrderItem
         $orderItem->setTax($tax);
         $orderItem->setTaxIncluded($taxIncluded);
         $orderItem->setTaxName($taxName);
-        $orderItem->setQty($qty);
+        $orderItem->setQuantity($qty);
+        $orderItem->setQuantityLabel($qtyLabel);
         $orderItem->setOrder($order);
 
-        if ($product) {
-            $orderItem->setProductID($product->getID());
+        $orderItem->setProductID($data['product']['pID']);
+
+        if ($variation) {
+            $orderItem->setVariationID($variation->getID());
         }
+
 
         $orderItem->save();
 
         foreach ($data['productAttributes'] as $groupID => $valID) {
-
-            if (substr($groupID, 0, 2) == 'po') {
+            if ('po' == substr($groupID, 0, 2)) {
                 $groupID = str_replace("po", "", $groupID);
-                $optionvalue = StoreProductOptionItem::getByID($valID);
+                $optionvalue = ProductOptionItem::getByID($valID);
 
                 if ($optionvalue) {
-                    $optionvalue = $optionvalue->getName();
+                    $optionvalue = $csm->t($optionvalue->getName(), 'optionValue');
                 }
-            } elseif (substr($groupID, 0, 2) == 'pt')  {
+            } elseif ('pt' == substr($groupID, 0, 2)) {
                 $groupID = str_replace("pt", "", $groupID);
                 $optionvalue = $valID;
-            } elseif (substr($groupID, 0, 2) == 'pa')  {
+            } elseif ('pa' == substr($groupID, 0, 2)) {
                 $groupID = str_replace("pa", "", $groupID);
                 $optionvalue = $valID;
-            } elseif (substr($groupID, 0, 2) == 'ph')  {
+            } elseif ('ph' == substr($groupID, 0, 2)) {
                 $groupID = str_replace("ph", "", $groupID);
+                $optionvalue = $valID;
+            } elseif ('pc' == substr($groupID, 0, 2)) {
+                $groupID = str_replace("pc", "", $groupID);
                 $optionvalue = $valID;
             }
 
             $optionGroupName = '';
 
-            $optiongroup = StoreProductOption::getByID($groupID);
+            $optiongroup = ProductOption::getByID($groupID);
             if ($optiongroup) {
-                $optionGroupName = $optiongroup->getName();
+                $optionGroupName = $csm->t($optiongroup->getName(), 'optionName', null, $groupID);
+                $orderItemOption = new OrderItemOption();
+                $orderItemOption->setOrderItemOptionKey($optionGroupName);
+                $orderItemOption->setOrderItemOptionHandle($optiongroup->getHandle());
+                $orderItemOption->setOrderItemOptionValue($optionvalue);
+                $orderItemOption->setOrderItem($orderItem);
+                $orderItem->getOrderItemOptions()->add($orderItemOption);
             }
-
-            $orderItemOption = new StoreOrderItemOption();
-            $orderItemOption->setOrderItemOptionKey($optionGroupName);
-            $orderItemOption->setOrderItemOptionValue($optionvalue);
-            $orderItemOption->setOrderItem($orderItem);
-            $orderItemOption->save();
         }
 
-        return $orderItem;
-    }
+        $orderItem->save();
 
-    public function getProductID()
-    {
-        return $this->pID;
+        return $orderItem;
     }
 
     public function getSubTotal()
     {
         $price = $this->getPricePaid();
-        $qty = $this->getQty();
+        $qty = $this->getQuantity();
         $subtotal = $qty * $price;
 
         return $subtotal;
     }
 
+    /**
+     * @deprecated Use getOrderItemOptions() instead
+     */
     public function getProductOptions()
     {
-        return \Database::connection()->GetAll("SELECT * FROM CommunityStoreOrderItemOptions WHERE oiID=?", $this->oiID);
+        return Database::connection()->GetAll("SELECT * FROM CommunityStoreOrderItemOptions WHERE oiID=?", $this->oiID);
     }
 
     public function getProductObject()
     {
-        return StoreProduct::getByID($this->getProductID());
+        return Product::getByID($this->getProductID());
     }
 
     public function save()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->persist($this);
         $em->flush();
     }
 
     public function delete()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->remove($this);
         $em->flush();
     }

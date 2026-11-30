@@ -1,225 +1,452 @@
 <?php
+
 namespace Concrete\Package\CommunityStore\Src\CommunityStore\Order;
 
+use Pagerfanta\Adapter\DoctrineDbalAdapter;
+use Concrete\Core\Support\Facade\Application;
 use Concrete\Core\Search\Pagination\Pagination;
 use Concrete\Core\Search\ItemList\Database\AttributedItemList;
-use Pagerfanta\Adapter\DoctrineDbalAdapter;
-use Concrete\Package\CommunityStore\Src\CommunityStore\Order\Order as StoreOrder;
-use Concrete\Package\CommunityStore\Src\CommunityStore\Order\OrderItem as StoreOrderItem;
-use Concrete\Core\Support\Facade\Application;
+use Concrete\Core\Search\Pagination\PaginationProviderInterface;
+use Concrete\Package\CommunityStore\Entity\Attribute\Key\StoreOrderKey;
+use Doctrine\DBAL\Query\QueryBuilder;
 
-class OrderList  extends AttributedItemList
+class OrderList extends AttributedItemList implements PaginationProviderInterface
 {
-    protected function getAttributeKeyClassName()
+    /**
+     * {@inheritdoc}
+     *
+     * @see \Concrete\Core\Search\ItemList\Database\ItemList::$searchRequest
+     */
+    protected $searchRequest = false;
+
+    /**
+     * @var int
+     */
+    protected $limit = 0;
+
+    /**
+     * @var string
+     */
+    protected $search = '';
+
+    /**
+     * @var string
+     */
+    protected $status = '';
+
+    /**
+     * @var int|null
+     */
+    protected $paymentMethod = null;
+
+    /**
+     * @var string
+     */
+    protected $paymentStatus = '';
+
+    /**
+     * @var bool|null
+     */
+    protected $externalPaymentRequested = false;
+
+    /**
+     * @var string
+     */
+    protected $fromDate = '';
+
+    /**
+     * @var string
+     */
+    protected $toDate = '';
+
+    /**
+     * @var bool|null
+     */
+    protected $paid = null;
+
+    /**
+     * @var bool|null
+     */
+    protected $cancelled = null;
+
+    /**
+     * @var bool|null
+     */
+    protected $refunded = null;
+
+    /**
+     * @var bool|null
+     */
+    protected $shippable = null;
+
+    /**
+     * @var int|null
+     */
+    protected $cID = null;
+
+    /**
+     * @var int[]
+     */
+    protected $orderIDs = [];
+
+    /**
+     * @param int $limit
+     */
+    public function setLimit($limit = 0)
     {
-        return '\\Concrete\\Package\\CommunityStore\\Src\\Attribute\\Key\\StoreOrderKey';
+        $this->limit = (int) $limit;
     }
 
+    /**
+     * @param string $search
+     */
+    public function setSearch($search)
+    {
+        $this->search = trim((string) $search);
+    }
+
+    /**
+     * @param string $status
+     */
+    public function setStatus($status)
+    {
+        $this->status = (string) $status;
+    }
+
+    /**
+     * @deprecated use setPaymentMethod
+     */
+    public function setPaymentMethods($payment)
+    {
+        $this->setPaymentMethod($payment);
+    }
+
+    /**
+     * @param int|null $payment
+     */
+    public function setPaymentMethod($payment)
+    {
+        $this->paymentMethod = is_numeric($payment) ? (int) $payment : null;
+    }
+
+    /**
+     * @param string $paymentstatus
+     */
+    public function setPaymentStatus($paymentstatus)
+    {
+        $this->paymentStatus = trim((string) $paymentstatus);
+    }
+
+    /**
+     * @param bool|null $bool
+     */
+    public function setIncludeExternalPaymentRequested($bool)
+    {
+        $this->externalPaymentRequested = $bool === null ? null : (bool) $bool;
+    }
+
+    /**
+     * @param string|null $date
+     */
+    public function setFromDate($date = null)
+    {
+        $this->fromDate = $date ? (string) $date : date('Y-m-d', strtotime('-30 days'));
+    }
+
+    /**
+     * @param string|null $date
+     */
+    public function setToDate($date = null)
+    {
+        $this->toDate = $date ? (string) $date : date('Y-m-d');
+    }
+
+    /**
+     * @param bool|null $bool
+     */
+    public function setPaid($bool)
+    {
+        $this->paid = $bool === null ? null : (bool) $bool;
+    }
+
+    /**
+     * @param bool|null $bool
+     */
+    public function setCancelled($bool)
+    {
+        $this->cancelled = $bool === null ? null : (bool) $bool;
+    }
+
+    /**
+     * @param bool|null $bool
+     */
+    public function setRefunded($bool)
+    {
+        $this->refunded = $bool === null ? null : (bool) $bool;
+    }
+
+    /**
+     * @param bool|null $bool
+     */
+    public function setIsShippable($bool)
+    {
+        $this->shippable = $bool === null ? null : (bool) $bool;
+    }
+
+    /**
+     * @param int|null $cID
+     */
+    public function setCustomerID($cID)
+    {
+        $this->cID = is_numeric($cID) ? (int) $cID : null;
+    }
+
+    /**
+     * @param int|int[] $value
+     */
+    public function setOrderIDs($value)
+    {
+        $this->orderIDs = [];
+        foreach ((is_array($value) ? $value : [$value]) as $item) {
+            if (is_numeric($item)) {
+                $this->orderIDs[] = (int) $item;
+            }
+        }
+    }
+
+    /**
+     * {@inheritdoc}
+     *
+     * @see \Concrete\Core\Search\ItemList\Database\AttributedItemList::getAttributeKeyClassName()
+     */
+    protected function getAttributeKeyClassName()
+    {
+        return StoreOrderKey::class;
+    }
+
+    /**
+     * {@inheritdoc}
+     *
+     * @see \Concrete\Core\Search\ItemList\Database\ItemList::createQuery()
+     */
     public function createQuery()
     {
         $this->query
-        ->select('o.oID')
-        ->from('CommunityStoreOrders', 'o');
+            ->select('o.oID')
+            ->from('CommunityStoreOrders', 'o');
     }
 
-    public function finalizeQuery(\Doctrine\DBAL\Query\QueryBuilder $query)
+    /**
+     * {@inheritdoc}
+     *
+     * @see \Concrete\Core\Search\ItemList\Database\ItemList::finalizeQuery()
+     */
+    public function finalizeQuery(QueryBuilder $query)
     {
         $paramcount = 0;
 
-        if (isset($this->search)) {
-            $this->query->where('oID like ?')->setParameter($paramcount++, '%'. $this->search. '%');
+        $db = $query->getConnection();
+        if ($this->search !== '') {
+            $this->query->where('o.oID = ?')->setParameter($paramcount++, is_numeric($this->search) ? (int) $this->search : 0);
+            $this->query->orWhere('transactionReference = ?')->setParameter($paramcount++, $this->search);
 
-            $app = Application::getFacadeApplication();
-            $db = $app->make('database')->connection();
-            $matchingOrders = $db->query("SELECT DISTINCT(oID) FROM CommunityStoreOrderAttributeValues csoav INNER JOIN atDefault av ON csoav.avID = av.avID WHERE av.value LIKE ?", array('%'.$this->search.'%'));
+            $matchingOrders = $db->query("SELECT DISTINCT(oID) FROM CommunityStoreOrderAttributeValues csoav INNER JOIN atDefault av ON csoav.avID = av.avID WHERE av.value LIKE ?", ['%' . $this->search . '%']);
 
-            $orderIDs = array();
-            while ($value = $matchingOrders->fetchRow()) {
+            $orderIDs = [];
+            while ($value = $matchingOrders->fetch()) {
                 $orderIDs[] = $value['oID'];
             }
 
             if (!empty($orderIDs)) {
-               $this->query->orWhere('o.oID in ('.implode(',', $orderIDs).')');
+                $this->query->orWhere('o.oID in (' . implode(',', $orderIDs) . ')');
             }
         }
 
-        if (isset($this->status)) {
-            $app = Application::getFacadeApplication();
-            $db = $app->make('database')->connection();
+        if ($this->status !== '') {
             $matchingOrders = $db->query("SELECT oID FROM CommunityStoreOrderStatusHistories t1
                                             WHERE oshStatus = ? and
-                                                t1.oshDate = (SELECT MAX(t2.oshDate)
+                                                t1.oshID = (SELECT MAX(t2.oshID)
                                                              FROM CommunityStoreOrderStatusHistories t2
-                                                             WHERE t2.oID = t1.oID)", array($this->status));
-            $orderIDs = array();
+                                                             WHERE t2.oID = t1.oID)", [$this->status]);
+            $orderIDs = [];
 
-            while ($value = $matchingOrders->fetchRow()) {
+            while ($value = $matchingOrders->fetch()) {
                 $orderIDs[] = $value['oID'];
             }
 
             if (!empty($orderIDs)) {
                 if ($paramcount > 0) {
-                    $this->query->addWhere('o.oID in ('.implode(',', $orderIDs).')');
+                    $this->query->andWhere('o.oID in (' . implode(',', $orderIDs) . ')');
                 } else {
-                    $this->query->where('o.oID in ('.implode(',', $orderIDs).')');
+                    $this->query->andWhere('o.oID in (' . implode(',', $orderIDs) . ')');
                 }
             } else {
                 $this->query->where('1 = 0');
             }
         }
 
-        if (isset($this->fromDate)) {
+
+        if ($this->paymentStatus !== '') {
+            switch ($this->paymentStatus) {
+                case 'paid':
+                    $this->query->andWhere('oPaid is not null and oRefunded is null');
+                    break;
+                case 'unpaid':
+                    $this->query->andWhere('oPaid is null and oRefunded is null and externalPaymentRequested is null');
+                    break;
+                case 'cancelled':
+                    $this->query->andWhere('oCancelled is not null');
+                    break;
+                case 'refunded':
+                    $this->query->andWhere('oRefunded is not null');
+                    break;
+                case 'incomplete':
+                    $this->query->andWhere('externalPaymentRequested is not null and oPaid is null');
+                    break;
+                default:
+                    $this->query->andWhere('0 = 1');
+                    break;
+            }
+        }
+
+        if ($this->fromDate !== '') {
             $this->query->andWhere('DATE(oDate) >= DATE(?)')->setParameter($paramcount++, $this->fromDate);
         }
-        if (isset($this->toDate)) {
+        if ($this->toDate !== '') {
             $this->query->andWhere('DATE(oDate) <= DATE(?)')->setParameter($paramcount++, $this->toDate);
         }
-        if (isset($this->paid)) {
-            $this->query->andWhere('o.oPaid is not null');
+        if ($this->paid === true) {
+            $this->query->andWhere('o.oPaid IS NOT NULL AND o.oRefunded IS NULL');
+        } elseif ($this->paid === false) {
+            $this->query->andWhere('o.oPaid IS NULL OR o.oRefunded IS NOT NULL');
+        }
+
+        if ($this->cancelled === true) {
+            $this->query->andWhere('o.oCancelled is not null');
+        } elseif ($this->cancelled === false) {
+            $this->query->andWhere('o.oCancelled is null');
+        }
+
+        if ($this->shippable === true) {
+            $this->query->andWhere("o.smName IS NOT NULL AND o.smName <> ''");
+        } elseif ($this->shippable === false) {
+            $this->query->andWhere("o.smName IS NULL OR o.smName = ''");
+        }
+
+        if ($this->refunded === true) {
+            $this->query->andWhere('o.oRefunded is not null');
+        } elseif ($this->refunded === false) {
             $this->query->andWhere('o.oRefunded is null');
-        }
-
-        if (isset($this->cancelled)) {
-            if ($this->cancelled) {
-                $this->query->andWhere('o.oCancelled is not null');
-            } else {
-                $this->query->andWhere('o.oCancelled is null');
-            }
-        }
-
-        if (isset($this->shippable)) {
-            if ($this->shippable) {
-                $this->query->andWhere('o.smName <> ""');
-            } else {
-                $this->query->andWhere('o.smName = ""');
-            }
-        }
-
-        if (isset($this->refunded)) {
-            if ($this->refunded) {
-                $this->query->andWhere('o.oRefunded is not null');
-            } else {
-                $this->query->andWhere('o.oRefunded is null');
-            }
         }
 
         if ($this->limit > 0) {
             $this->query->setMaxResults($this->limit);
         }
 
-        if (isset($this->externalPaymentRequested) && $this->externalPaymentRequested) {
-        } else {
+        if ($this->externalPaymentRequested === true) {
+            $this->query->andWhere('o.externalPaymentRequested is not null');
+        } elseif ($this->externalPaymentRequested === false) {
             $this->query->andWhere('o.externalPaymentRequested is null');
         }
 
-        if (isset($this->cID)) {
-            $this->query->andWhere('cID = ?')->setParameter($paramcount++, $this->cID);
+        if ($this->cID !== null) {
+            $this->query->andWhere('o.cID = ?')->setParameter($paramcount++, $this->cID);
         }
 
+        if ($this->paymentMethod !== null) {
+            $this->query->andWhere('o.pmID = ?')->setParameter($paramcount++, $this->paymentMethod);
+        }
+
+        if ($this->orderIDs !== []) {
+            $this->query->andWhere('o.oID IN (?)')->setParameter($paramcount++, $this->orderIDs, $db::PARAM_INT_ARRAY);
+        }
+
+        $this->query->andWhere('o.temporaryRecordCreated is null');
+
+        $this->query->leftJoin('o', 'CommunityStoreOrderSearchIndexAttributes', 'csi', 'o.oID = csi.oID');
         $this->query->orderBy('oID', 'DESC');
 
         return $this->query;
     }
 
-    public function setSearch($search)
-    {
-        $this->search = $search;
-    }
-
-    public function setStatus($status)
-    {
-        $this->status = $status;
-    }
-
-    public function setIncludeExternalPaymentRequested($bool)
-    {
-        $this->externalPaymentRequested = $bool;
-    }
-
-    public function setFromDate($date = null)
-    {
-        if (!$date) {
-            $date = date('Y-m-d', strtotime('-30 days'));
-        }
-        $this->fromDate = $date;
-    }
-    public function setToDate($date = null)
-    {
-        if (!$date) {
-            $date = date('Y-m-d');
-        }
-        $this->toDate = $date;
-    }
-    public function setLimit($limit = 0)
-    {
-        $this->limit = $limit;
-    }
-
-    public function setPaid($bool)
-    {
-        $this->paid = $bool;
-    }
-
-    public function setCancelled($bool)
-    {
-        $this->cancelled = $bool;
-    }
-
-    public function setRefunded($bool)
-    {
-        $this->refunded = $bool;
-    }
-
-    public function setIsShippable($bool){
-        $this->shippable = $bool;
-    }
-
+    /**
+     * {@inheritdoc}
+     *
+     * @see \Concrete\Core\Search\ItemList\ItemList::getResult()
+     */
     public function getResult($queryRow)
     {
-        return StoreOrder::getByID($queryRow['oID']);
+        return Order::getByID($queryRow['oID']);
     }
 
-    public function setCustomerID($cID)
-    {
-        $this->cID = $cID;
-    }
-
+    /**
+     * @return \Concrete\Core\Search\Pagination\Pagination
+     */
     protected function createPaginationObject()
     {
         $adapter = new DoctrineDbalAdapter($this->deliverQueryObject(), function ($query) {
-            $query->resetQueryParts(array('groupBy', 'orderBy'))->select('count(distinct o.oID)')->setMaxResults(1);
+            $query->resetQueryParts(['groupBy', 'orderBy'])->select('count(distinct o.oID)')->setMaxResults(1);
         });
         $pagination = new Pagination($this, $adapter);
 
         return $pagination;
     }
 
+    /**
+     * {@inheritdoc}
+     *
+     * @see \Concrete\Core\Search\Pagination\PaginationProviderInterface::getPaginationAdapter()
+     */
+    public function getPaginationAdapter()
+    {
+        $adapter = new DoctrineDbalAdapter($this->deliverQueryObject(), function ($query) {
+            $query->resetQueryParts(['groupBy', 'orderBy'])->select('count(distinct o.oID)')->setMaxResults(1);
+        });
+
+        return $adapter;
+    }
+
+    /**
+     * {@inheritdoc}
+     *
+     * @see \Concrete\Core\Search\ItemList\ItemList::getTotalResults()
+     */
     public function getTotalResults()
     {
         $query = $this->deliverQueryObject();
 
-        return $query->resetQueryParts(array('groupBy', 'orderBy'))->select('count(distinct o.oID)')->setMaxResults(1)->execute()->fetchColumn();
+        return $query->resetQueryParts(['groupBy', 'orderBy'])->select('count(distinct o.oID)')->setMaxResults(1)->execute()->fetchColumn();
     }
 
+    /**
+     * @return string|false
+     */
     public static function getDateOfFirstOrder()
     {
         $app = Application::getFacadeApplication();
         $db = $app->make('database')->connection();
         $date = $db->GetRow("SELECT * FROM CommunityStoreOrders ORDER BY oDate ASC LIMIT 1");
 
-        return $date['oDate'];
+        if (isset($date['oDate'])) {
+            return $date['oDate'];
+        }
+        return false;
     }
+
+    /**
+     * @return \Concrete\Package\CommunityStore\Src\CommunityStore\Order\OrderItem[]
+     */
     public function getOrderItems()
     {
         $orders = $this->getResults();
-        $orderItems = array();
+        $orderItems = [];
         $app = Application::getFacadeApplication();
         $db = $app->make('database')->connection();
         foreach ($orders as $order) {
             $oID = $order->getOrderID();
             $OrderOrderItems = $db->GetAll("SELECT * FROM CommunityStoreOrderItems WHERE oID=?", $oID);
             foreach ($OrderOrderItems as $oi) {
-                $oi = StoreOrderItem::getByID($oi['oiID']);
+                $oi = OrderItem::getByID($oi['oiID']);
                 $orderItems[] = $oi;
             }
         }

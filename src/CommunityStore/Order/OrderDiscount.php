@@ -1,64 +1,70 @@
 <?php
 namespace Concrete\Package\CommunityStore\Src\CommunityStore\Order;
 
-use Database;
+use Doctrine\ORM\Mapping as ORM;
+use Concrete\Core\Support\Facade\DatabaseORM as dbORM;
 
 /**
- * @Entity
- * @Table(name="CommunityStoreOrderDiscounts")
+ * @ORM\Entity
+ * @ORM\Table(name="CommunityStoreOrderDiscounts")
  */
 class OrderDiscount
 {
     /**
-     * @Id @Column(type="integer")
-     * @GeneratedValue
+     * @ORM\Id @ORM\Column(type="integer")
+     * @ORM\GeneratedValue
      */
     protected $odID;
 
     /**
-     * @ManyToOne(targetEntity="Concrete\Package\CommunityStore\Src\CommunityStore\Order\Order")
-     * @JoinColumn(name="oID", referencedColumnName="oID", onDelete="CASCADE")
+     * @ORM\ManyToOne(targetEntity="Concrete\Package\CommunityStore\Src\CommunityStore\Order\Order")
+     * @ORM\JoinColumn(name="oID", referencedColumnName="oID", onDelete="CASCADE")
      */
     protected $order;
 
     /**
-     * @Column(type="string", nullable=true)
+     * @ORM\Column(type="string", nullable=true)
      */
     protected $odName;
 
     /**
-     * @Column(type="string", nullable=true)
+     * @ORM\Column(type="string", nullable=true)
      */
     protected $odDisplay;
 
     /**
-     * @Column(type="decimal", precision=10, scale=2, nullable=true)
+     * @ORM\Column(type="string", nullable=true)
+     */
+    protected $odDeductType;
+
+    /**
+     * @ORM\Column(type="decimal", precision=10, scale=2, nullable=true)
      */
     protected $odValue;
 
     /**
-     * @Column(type="decimal", precision=10, scale=2, nullable=true)
+     * @ORM\Column(type="decimal", precision=10, scale=2, nullable=true)
      */
     protected $odPercentage;
 
     /**
-     * @Column(type="string", nullable=true)
+     * @ORM\Column(type="string", nullable=true)
      */
     protected $odDeductFrom;
 
     /**
-     * @Column(type="string", nullable=true)
+     * @ORM\Column(type="string", nullable=true)
      */
     protected $odCode;
 
     /**
-     * @return integer
+     * @return int
      */
     public function getID()
     {
         return $this->odID;
     }
-    
+
     /**
      * @return mixed
      */
@@ -105,6 +111,22 @@ class OrderDiscount
     public function setDisplay($odDisplay)
     {
         $this->odDisplay = $odDisplay;
+    }
+
+    /**
+     * @return mixed
+     */
+    public function getDeductType()
+    {
+        return $this->odDeductType;
+    }
+
+    /**
+     * @param mixed $odDeductType
+     */
+    public function setDeductType($odDeductType)
+    {
+        $this->odDeductType = $odDeductType;
     }
 
     /**
@@ -173,14 +195,14 @@ class OrderDiscount
 
     public function save()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->persist($this);
         $em->flush();
     }
 
     public function delete()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->remove($this);
         $em->flush();
     }

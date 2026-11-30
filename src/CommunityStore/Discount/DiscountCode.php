@@ -1,42 +1,42 @@
 <?php
 namespace Concrete\Package\CommunityStore\Src\CommunityStore\Discount;
 
-use Concrete\Package\CommunityStore\Src\CommunityStore\Discount\DiscountRule as StoreDiscountRule;
-use Doctrine\ORM\Mapping\Column;
-use Database;
-use Core;
-use Session;
+use Doctrine\ORM\Mapping as ORM;
+use Concrete\Core\Support\Facade\DatabaseORM as dbORM;
+use Concrete\Core\Support\Facade\Session;
+use Concrete\Core\Support\Facade\Application;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Discount\DiscountRule;
 
 /**
- * @Entity
- * @Table(name="CommunityStoreDiscountCodes")
+ * @ORM\Entity
+ * @ORM\Table(name="CommunityStoreDiscountCodes")
  */
 class DiscountCode
 {
     /**
-     * @Id @Column(type="integer")
-     * @GeneratedValue
+     * @ORM\Id @ORM\Column(type="integer")
+     * @ORM\GeneratedValue
      */
     protected $dcID;
 
     /**
-     * @ManyToOne(targetEntity="Concrete\Package\CommunityStore\Src\CommunityStore\Discount\DiscountRule", inversedBy="codes")
-     * @JoinColumn(name="drID", referencedColumnName="drID", onDelete="CASCADE")
+     * @ORM\ManyToOne(targetEntity="Concrete\Package\CommunityStore\Src\CommunityStore\Discount\DiscountRule", inversedBy="codes")
+     * @ORM\JoinColumn(name="drID", referencedColumnName="drID", onDelete="CASCADE")
      */
     private $discountRule;
 
     /**
-     * @Column(type="string")
+     * @ORM\Column(type="string")
      */
     protected $dcCode;
 
     /**
-     * @Column(type="integer", nullable=true)
+     * @ORM\Column(type="integer", nullable=true)
      */
     protected $oID;
 
     /**
-     * @Column(type="datetime")
+     * @ORM\Column(type="datetime")
      */
     protected $dcDateAdded;
 
@@ -119,14 +119,16 @@ class DiscountCode
 
     public static function getByID($dcID)
     {
-        $em = \ORM::entityManager();
-        return $em->find(get_class(), $dcID);
+        $em = dbORM::entityManager();
+
+        return $em->find(__CLASS__, $dcID);
     }
 
     public static function getByCode($code)
     {
-        $em = \ORM::entityManager();
-        return $em->getRepository(get_class())->findOneBy(array('dcCode' => $code));
+        $em = dbORM::entityManager();
+
+        return $em->getRepository(__CLASS__)->findOneBy(['dcCode' => $code]);
     }
 
     public static function add($discountRule, $code)
@@ -142,28 +144,28 @@ class DiscountCode
 
     public function save()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->persist($this);
         $em->flush();
     }
 
     public function delete()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->remove($this);
         $em->flush();
     }
 
     public static function validate($args)
     {
-        $e = Core::make('helper/validation/error');
+        $e = Application::getFacadeApplication()->make('helper/validation/error');
 
         return $e;
     }
 
     public static function storeCartCode($code)
     {
-        $rule = StoreDiscountRule::findDiscountRuleByCode($code);
+        $rule = DiscountRule::findDiscountRuleByCode($code);
 
         if (!empty($rule)) {
             Session::set('communitystore.code', $code);

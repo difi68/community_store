@@ -1,20 +1,21 @@
 <?php
 namespace Concrete\Package\CommunityStore\Block\CommunityUtilityLinks;
 
+use Concrete\Core\Page\Page;
 use Concrete\Core\Block\BlockController;
-use Core;
-use Config;
-use Page;
-use Concrete\Package\CommunityStore\Src\CommunityStore\Cart\Cart as StoreCart;
-use Concrete\Package\CommunityStore\Src\CommunityStore\Utilities\Price as StorePrice;
-use Concrete\Package\CommunityStore\Src\CommunityStore\Utilities\Calculator as StoreCalculator;
+use Concrete\Core\Multilingual\Page\Section\Section;
+use Concrete\Core\Support\Facade\Config;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Cart\Cart;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Utilities\Price;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Utilities\Calculator;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Utilities\SalesSuspension;
 
 class Controller extends BlockController
 {
     protected $btTable = 'btCommunityUtilityLinks';
     protected $btInterfaceWidth = "450";
     protected $btWrapperClass = 'ccm-ui';
-    protected $btInterfaceHeight = "400";
+    protected $btInterfaceHeight = "460";
     protected $btDefaultSet = 'community_store';
 
     public function getBlockTypeDescription()
@@ -24,45 +25,64 @@ class Controller extends BlockController
 
     public function getBlockTypeName()
     {
-        return t("Utility Links");
+        return t("Cart Links");
     }
+
     public function view()
     {
-        $this->set("itemCount", StoreCart::getTotalItemsInCart());
+        $c = Page::getCurrentPage();
+        $al = Section::getBySectionOfSite($c);
+        $langpath = '';
+        if (null !== $al) {
+            $langpath = $al->getCollectionHandle();
+        }
 
-        $totals = StoreCalculator::getTotals();
+        $itemcount = Cart::getTotalItemsInCart();
+        $this->set("itemCount", $itemcount);
 
-        if ($totals['total']> 0) {
-            $this->set('total', StorePrice::format($totals['total']));
+        if ($itemcount > 0) {
+            $total = Calculator::getSubTotal();
+
+            if ($total> 0) {
+                $this->set('total', Price::format($total));
+            } else {
+                $this->set('total', '');
+            }
         } else {
             $this->set('total', '');
         }
 
-        $c = Page::getCurrentPage();
-        $path = $c->getCollectionPath();
+        $collectionHandle =  $c->getCollectionHandle();
 
         $inCheckout = false;
         $inCart = false;
 
-        if ($path == '/checkout') {
+        if ('checkout' == $collectionHandle) {
             $inCheckout = true;
         }
 
-        if ($path == '/cart') {
+        if ('cart' == $collectionHandle) {
             $inCart = true;
         }
 
         $this->set('inCheckout', $inCheckout);
         $this->set('inCart', $inCart);
+        $this->set('app', $this->app);
+        $this->set('langpath', $langpath);
+        $this->set('shoppingDisabled', $this->app->make(SalesSuspension::class)->salesCurrentlySuspended());
     }
+
     public function registerViewAssets($outputContent = '')
     {
-        $this->requireAsset('javascript', 'jquery');
+        \Concrete\Package\CommunityStore\Controller::requireLegacyJquery($this);
         $js = \Concrete\Package\CommunityStore\Controller::returnHeaderJS();
         $this->addFooterItem($js);
         $this->requireAsset('javascript', 'community-store');
+        $this->requireAsset('javascript', 'sysend');
+
         $this->requireAsset('css', 'community-store');
     }
+
     public function save($args)
     {
         $args['showCartItems'] = isset($args['showCartItems']) ? 1 : 0;
@@ -73,10 +93,11 @@ class Controller extends BlockController
         $args['popUpCart'] = isset($args['popUpCart']) ? 1 : 0;
         parent::save($args);
     }
+
     public function validate($args)
     {
-        $e = Core::make("helper/validation/error");
-        if ($args['cartLabel'] == "") {
+        $e = $this->app->make("helper/validation/error");
+        if ("" == $args['cartLabel']) {
             $e->add(t('Cart Label must be set'));
         }
         if (strlen($args['cartLabel']) > 255) {

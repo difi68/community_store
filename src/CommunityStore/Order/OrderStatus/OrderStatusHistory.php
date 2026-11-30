@@ -1,39 +1,43 @@
 <?php
 namespace Concrete\Package\CommunityStore\Src\CommunityStore\Order\OrderStatus;
 
-use Concrete\Core\Foundation\Object as Object;
-use Database;
-use Events;
-use User;
-use Concrete\Package\CommunityStore\Src\CommunityStore\Order\OrderEvent as StoreOrderEvent;
-use Concrete\Package\CommunityStore\Src\CommunityStore\Order\Order as StoreOrder;
-use Concrete\Package\CommunityStore\Src\CommunityStore\Order\OrderStatus\OrderStatus as StoreOrderStatus;
+use Concrete\Core\User\User;
+use Doctrine\ORM\Mapping as ORM;
+use Concrete\Core\Support\Facade\Events;
+use Concrete\Core\Support\Facade\Database;
+use Concrete\Core\Support\Facade\DatabaseORM as dbORM;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Order\Order;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Order\OrderEvent;
+use Concrete\Package\CommunityStore\Src\CommunityStore\Order\OrderStatus\OrderStatus;
 
 /**
- * @Entity
- * @Table(name="CommunityStoreOrderStatusHistories")
+ * @ORM\Entity
+ * @ORM\Table(name="CommunityStoreOrderStatusHistories")
  */
-class OrderStatusHistory extends Object
+class OrderStatusHistory
 {
     /**
-     * @Id @Column(type="integer")
-     * @GeneratedValue
+     * @ORM\Id @ORM\Column(type="integer")
+     * @ORM\GeneratedValue
      */
     protected $oshID;
 
     /**
-     * @ManyToOne(targetEntity="Concrete\Package\CommunityStore\Src\CommunityStore\Order\Order",  cascade={"persist"})
-     * @JoinColumn(name="oID", referencedColumnName="oID", onDelete="CASCADE")
+     * @ORM\ManyToOne(targetEntity="Concrete\Package\CommunityStore\Src\CommunityStore\Order\Order",  cascade={"persist"})
+     * @ORM\JoinColumn(name="oID", referencedColumnName="oID", onDelete="CASCADE")
      */
     protected $order;
 
-    /** @Column(type="text") */
+    /** @ORM\Column(type="text", nullable=true) */
+    protected $oshComment;
+
+    /** @ORM\Column(type="text") */
     protected $oshStatus;
 
-    /** @Column(type="datetime") */
+    /** @ORM\Column(type="datetime") */
     protected $oshDate;
 
-    /** @Column(type="integer", nullable=true) */
+    /** @ORM\Column(type="integer", nullable=true) */
     protected $uID;
 
     public static $table = 'CommunityStoreOrderStatusHistories';
@@ -45,7 +49,7 @@ class OrderStatusHistory extends Object
 
     public function getOrder()
     {
-        return StoreOrder::getByID($this->getOrderID());
+        return Order::getByID($this->getOrderID());
     }
 
     public function getOrderStatusHandle()
@@ -58,9 +62,19 @@ class OrderStatusHistory extends Object
         $this->oshStatus = $oshStatus;
     }
 
+    public function getOrderStatusComment()
+    {
+        return $this->oshComment;
+    }
+
+    public function setOrderStatusComment($oshComment)
+    {
+        $this->oshComment = $oshComment;
+    }
+
     public function getOrderStatus()
     {
-        return StoreOrderStatus::getByHandle($this->getOrderStatusHandle());
+        return OrderStatus::getByHandle($this->getOrderStatusHandle());
     }
 
     public function getOrderStatusName()
@@ -74,9 +88,9 @@ class OrderStatusHistory extends Object
         }
     }
 
-    public function getDate($format = 'm/d/Y H:i:s')
+    public function getDate()
     {
-        return date($format, strtotime($this->oshDate));
+        return  $this->oshDate;
     }
 
     public function setDate($date)
@@ -126,14 +140,14 @@ class OrderStatusHistory extends Object
         return ($history instanceof self) ? $history : false;
     }
 
-    public static function getForOrder(StoreOrder $order)
+    public static function getForOrder(Order $order)
     {
         if (!$order->getOrderID()) {
             return false;
         }
         $sql = "SELECT * FROM " . self::$table . " WHERE oID=? ORDER BY oshDate DESC";
-        $rows = \Database::connection()->getAll($sql, $order->getOrderID());
-        $history = array();
+        $rows = Database::connection()->getAll($sql, $order->getOrderID());
+        $history = [];
         if (count($rows) > 0) {
             foreach ($rows as $row) {
                 $history[] = self::getByID($row['oshID']);
@@ -143,30 +157,33 @@ class OrderStatusHistory extends Object
         return $history;
     }
 
-    public static function updateOrderStatusHistory(StoreOrder $order, $statusHandle)
+    public static function updateOrderStatusHistory(Order $order, $statusHandle, $comment = null)
     {
         $history = self::getForOrder($order);
 
-
         if (empty($history) || $history[0]->getOrderStatusHandle() != $statusHandle) {
             $previousStatus = $order->getStatusHandle();
-            $order->updateStatus(self::recordStatusChange($order, $statusHandle));
+            $order->updateStatus(self::recordStatusChange($order, $statusHandle, $comment));
 
             if (!empty($history)) {
-                $event = new StoreOrderEvent($order, $previousStatus);
-                Events::dispatch('on_community_store_order_status_update', $event);
+                $event = new OrderEvent($order, $previousStatus);
+                Events::dispatch(OrderEvent::ORDER_STATUS_UPDATE, $event);
             }
+        } else if(!empty($history) && $history[0]->getOrderStatusHandle() == $statusHandle && $comment) {
+            self::recordStatusChange($order, $statusHandle, $comment);
         }
+
     }
 
-    private static function recordStatusChange(StoreOrder $order, $statusHandle)
+    private static function recordStatusChange(Order $order, $statusHandle, $comment = null)
     {
-        $user = new user();
+        $user = app(User::class);
         $orderStatusHistory = new self();
         $orderStatusHistory->setOrderStatusHandle($statusHandle);
         $orderStatusHistory->setUserID($user->getUserID());
         $orderStatusHistory->setDate(new \DateTime());
         $orderStatusHistory->setOrder($order);
+        $orderStatusHistory->setOrderStatusComment($comment);
         $orderStatusHistory->save();
 
         return $orderStatusHistory->getOrderStatusHandle();
@@ -174,15 +191,22 @@ class OrderStatusHistory extends Object
 
     public function save()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->persist($this);
         $em->flush();
     }
 
     public function delete()
     {
-        $em = \ORM::entityManager();
+        $em = dbORM::entityManager();
         $em->remove($this);
         $em->flush();
+    }
+
+    public function setPropertiesFromArray($arr)
+    {
+        foreach ($arr as $key => $prop) {
+            $this->{$key} = $prop;
+        }
     }
 }

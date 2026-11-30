@@ -2,9 +2,12 @@
 defined('C5_EXECUTE') or die("Access Denied.");
 use \Concrete\Package\CommunityStore\Src\CommunityStore\Utilities\Price;
 use \Concrete\Package\CommunityStore\Src\CommunityStore\Report\SalesReport;
+use \Concrete\Core\Support\Facade\Url;
+use \Concrete\Core\Support\Facade\Config;
 
+$app = \Concrete\Core\Support\Facade\Application::getFacadeApplication();
 $taxCalc = Config::get('community_store.calculation');
-$dh = Core::make('helper/date');
+$dh = $app->make('helper/date');
 
 if ($taxCalc == 'extract') {
 	$taxValue = 'includedTaxTotal';
@@ -16,59 +19,63 @@ if ($taxCalc == 'extract') {
 ?>
 
 <div class="row">
-	<div class="col-xs-12 col-md-4">
-		<div class="panel-sale panel panel-default">
+	<div class="col-sm-12 col-md-4">
+		<div class="panel-sale panel panel-default mb-3">
 			<?php $ts = SalesReport::getTodaysSales(); ?>
 			<div class="panel-heading">
-				<h2 class="panel-title"><?= t("Today's Sales")?></h2>
+				<h2 class="panel-title"><?= tc(/* i18n: sale here means the act of selling */ 'Selling', "Today's Sales")?></h2>
 			</div>
 			<div class="panel-body">
 				<div class="row">
-					<div class="col-xs-12 col-sm-6 stat">
-						<strong><?= t('Total')?> </strong> <?=Price::format($ts['total'])?>
+                    <div class="col-md-12 col-sm-12 stat">
+                        <strong><?= t('Number')?>:</strong> <?= $ts['count']?>
+                    </div>
+					<div class="col-md-12 col-sm-12 stat">
+						<strong><?= t('Total')?>:</strong> <?=Price::format($ts['total'])?>
 					</div>
-					<div class="col-xs-12 col-sm-6 stat">
-						<strong><?= t('Products')?></strong> <?=Price::format($ts['productTotal'])?>
+					<div class="col-md-12 col-sm-12 stat">
+						<strong><?= t('Products')?>:</strong> <?=Price::format($ts['productTotal'])?>
 					</div>
-				</div>
-				<div class="row">
-					<div class="col-xs-12 col-sm-6 stat">
-						<strong><?= t('Tax')?> <?= $extraTaxLable?></strong> <?=Price::format($ts[$taxValue])?>
+
+					<div class="col-md-12 col-sm-12 stat">
+						<strong><?= t('Tax')?> <?= $extraTaxLable?>:</strong> <?=Price::format($ts[$taxValue])?>
 					</div>
-					<div class="col-xs-12 col-sm-6 stat">
-						<strong><?= t('Shipping')?></strong> <?=Price::format($ts['shippingTotal'])?>
+					<div class="col-md-12 col-sm-12 stat">
+						<strong><?= t('Shipping')?>:</strong> <?=Price::format($ts['shippingTotal'])?>
 					</div>
 				</div>
 			</div>
 		</div>
 	</div>
-	<div class="col-xs-12 col-md-4">
-		<div class="panel-sale panel panel-default">
+	<div class="col-sm-12 col-md-4">
+		<div class="panel-sale panel panel-default mb-3">
 			<?php $td = SalesReport::getThirtyDays(); ?>
 			<div class="panel-heading">
 				<h2 class="panel-title"><?= t('Past 30 Days')?></h2>
 			</div>
 			<div class="panel-body">
 				<div class="row">
-					<div class="col-xs-12 col-sm-6 stat">
-						<strong><?= t('Total')?></strong> <?=Price::format($td['total'])?>
+                    <div class="col-md-12 col-sm-12 stat">
+                        <strong><?= t('Number')?>:</strong> <?= $td['count']?>
+                    </div>
+					<div class="col-md-12 col-sm-12 stat">
+						<strong><?= t('Total')?>: </strong> <?=Price::format($td['total'])?>
 					</div>
-					<div class="col-xs-12 col-sm-6 stat">
-						<strong><?= t('Products')?></strong> <?=Price::format($td['productTotal'])?>
+					<div class="col-md-12 col-sm-12 stat">
+						<strong><?= t('Products')?>: </strong> <?=Price::format($td['productTotal'])?>
 					</div>
-				</div>
-				<div class="row">
-					<div class="col-xs-12 col-sm-6 stat">
-						<strong><?= t('Tax')?> <?= $extraTaxLable?></strong> <?=Price::format($td[$taxValue])?>
+
+					<div class="col-md-12 col-sm-12 stat">
+						<strong><?= t('Tax')?> <?= $extraTaxLable?>:</strong> <?=Price::format($td[$taxValue])?>
 					</div>
-					<div class="col-xs-12 col-sm-6 stat">
-						<strong><?= t('Shipping')?></strong> <?=Price::format($td['shippingTotal'])?>
+					<div class="col-md-12 col-sm-12 stat">
+						<strong><?= t('Shipping')?>:</strong> <?=Price::format($td['shippingTotal'])?>
 					</div>
 				</div>
 			</div>
 		</div>
 	</div>
-	<div class="col-xs-12 col-md-4">
+	<div class="col-sm-12 col-md-4">
 		<div class="panel-sale panel panel-default">
 			<?php $ytd = SalesReport::getYearToDate(); ?>
 			<div class="panel-heading">
@@ -76,19 +83,21 @@ if ($taxCalc == 'extract') {
 			</div>
 			<div class="panel-body">
 				<div class="row">
-					<div class="col-xs-12 col-sm-6 stat">
-						<strong><?= t('Total')?></strong> <?=Price::format($ytd['total'])?>
+                    <div class="col-md-12 col-sm-12 stat">
+                        <strong><?= t('Number')?>:</strong> <?= $ytd['count']?>
+                    </div>
+					<div class="col-md-12 col-sm-12 stat">
+						<strong><?= t('Total')?>:</strong> <?=Price::format($ytd['total'])?>
 					</div>
-					<div class="col-xs-12 col-sm-6 stat">
-						<strong><?= t('Products')?></strong> <?=Price::format($ytd['productTotal'])?>
+					<div class="col-md-12 col-sm-12 stat">
+						<strong><?= t('Products')?>:</strong> <?=Price::format($ytd['productTotal'])?>
 					</div>
-				</div>
-				<div class="row">
-					<div class="col-xs-12 col-sm-6 stat">
-						<strong><?= t('Tax')?> <?= $extraTaxLable?></strong> <?=Price::format($ytd[$taxValue])?>
+
+					<div class="col-md-12 col-sm-12 stat">
+						<strong><?= t('Tax')?> <?= $extraTaxLable?>:</strong> <?=Price::format($ytd[$taxValue])?>
 					</div>
-					<div class="col-xs-12 col-sm-6 stat">
-						<strong><?= t('Shipping')?></strong> <?=Price::format($ytd['shippingTotal'])?>
+					<div class="col-md-12 col-sm-12 stat">
+						<strong><?= t('Shipping')?>:</strong> <?=Price::format($ytd['shippingTotal'])?>
 					</div>
 				</div>
 			</div>
@@ -96,10 +105,10 @@ if ($taxCalc == 'extract') {
 	</div>
 </div>
 <hr>
-<div id="sales-chart"></div>
+<div id="sales-chart" style="position: relative"></div>
 <hr>
 <script type="text/javascript">
-$(function(){
+document.addEventListener('DOMContentLoaded', function () {
 	new Chartist.Line('#sales-chart', {
 	    <?php
             $months = array(
@@ -111,7 +120,7 @@ $(function(){
                 new DateTime(date('Y-M'))
             );
         ?>
-	    
+
 	    labels: [ <?php for($i=0;$i<6;$i++){
                 if($i!=5){
                     echo "'".$months[$i]->format("M")."',";
@@ -122,7 +131,7 @@ $(function(){
 		// Our series array that contains series objects or in this case series data arrays
 	    series: [
 	    	[
-				<?php 
+				<?php
                     for($i=0;$i<6;$i++){
                         $report = SalesReport::getByMonth($months[$i]->format('Y-M'));
                         if($i==5){
@@ -131,10 +140,10 @@ $(function(){
                             echo "{meta: '".t('Total')."', value: ".$report['total']."},";
                         }
                     }
-                ?>				
+                ?>
 			],
 			[
-				<?php 
+				<?php
                     for($i=0;$i<6;$i++){
                         $report = SalesReport::getByMonth($months[$i]->format('Y-M'));
                         if($i==5){
@@ -143,10 +152,10 @@ $(function(){
                             echo "{meta: '".t('Products')."', value: ".$report['productTotal']."},";
                         }
                     }
-                ?>				
+                ?>
 			],
 			[
-				<?php 
+				<?php
                     for($i=0;$i<6;$i++){
                         $report = SalesReport::getByMonth($months[$i]->format('Y-M'));
                         if($i==5){
@@ -155,7 +164,7 @@ $(function(){
                             echo "{meta: '".t('Shipping')."', value: ".$report['shippingTotal']."},";
                         }
                     }
-                ?>				
+                ?>
 			]
 	  	]
 	},
@@ -163,7 +172,7 @@ $(function(){
   		axisY: {
 		    offset: 80,
 		    labelInterpolationFnc: function(value) {
-		      return "<?= Config::get('community_store.symbol'); ?>" + value;
+		      return "<?= h(Config::get('community_store.symbol')); ?>" + value;
 		    }
   		},
   		plugins: [
@@ -172,25 +181,25 @@ $(function(){
   		lineSmooth: Chartist.Interpolation.none()
 	}
 	);
-	
+
 
 });
 </script>
 
 <div class="well">
 	<div class="row">
-		<div class="col-xs-12 col-sm-4">
+		<div class="col-md-12 col-sm-4">
 			<h3><?= t("View Orders by Date")?></h3>
 		</div>
-		<div class="col-xs-12 col-sm-8 text-right">
-			<form action="<?=URL::to('/dashboard/store/reports/sales')?>" method="post" class="form form-inline order-report-form">
+		<div class="col-md-12 col-sm-8 text-right">
+			<form action="<?=Url::to('/dashboard/store/reports/sales')?>" method="get" class="form form-inline order-report-form">
 				<div class="form-group">
-					<?= Core::make('helper/form/date_time')->date('dateFrom', $dateFrom); ?>
+					<?= $app->make('helper/form/date_time')->date('dateFrom', $dateFrom); ?>
 				</div>
 				<div class="form-group">
-					<?= Core::make('helper/form/date_time')->date('dateTo', $dateTo); ?>
+					<?= $app->make('helper/form/date_time')->date('dateTo', $dateTo); ?>
 				</div>
-				<input type="submit" class="btn btn-primary">
+                <button type="submit" class="btn btn-primary"><?= t('View'); ?></button>
 			</form>
 		</div>
 	</div>
@@ -203,7 +212,7 @@ $(function(){
 				<th><?= t("Shipping")?></th>
 				<th><?= t("Tax")?> <?= $extraTaxLable?></th>
 				<th><?= t("Total")?></th>
-				<!--<th><?= t("Export")?></th>-->
+				<th><?= t("Export")?></th>
 			</tr>
 		</thead>
 		<tbody>
@@ -212,7 +221,7 @@ $(function(){
 				<td><?=Price::format($ordersTotals['shippingTotal'])?></td>
 				<td><?=Price::format($ordersTotals[$taxValue])?></td>
 				<td><?=Price::format($ordersTotals['total'])?></td>
-				<!--<td><a href="<?=URL::to('/dashboard/store/reports/sales/export?fromDate='.$dateFrom.'&toDate='.$dateTo)?>" class="btn btn-default"><?= t('Export to CSV')?></a></td>-->
+				<td><a href="<?=Url::to('/dashboard/store/reports/sales/export?fromDate='.$dateFrom.'&toDate='.$dateTo)?>" class="btn btn-default btn-secondary"><?= t('Export to CSV')?></a></td>
 			</tr>
 		</tbody>
 	</table>
@@ -222,6 +231,8 @@ $(function(){
 		<tr>
 			<th><?= t("Order #")?></th>
 			<th><?= t("Date")?></th>
+			<th><?= t("Paid")?></th>
+			<th><?= t("Refunded")?></th>
 			<th><?= t("Products")?></th>
 			<th><?= t("Shipping")?></th>
 			<th><?= t("Tax")?> <?= $extraTaxLable?></th>
@@ -231,8 +242,10 @@ $(function(){
 	<tbody>
 		<?php foreach($orders as $o){?>
 		<tr>
-			<td><a href="<?=URL::to('/dashboard/store/orders/order',$o->getOrderID())?>"><?= $o->getOrderID()?></a></td>
+			<td><a href="<?=Url::to('/dashboard/store/orders/order',$o->getOrderID())?>"><?= $o->getOrderID()?></a></td>
 			<td><?= $dh->formatDateTime($o->getOrderDate())?></td>
+            <td><?= $o->getPaid() ? $dh->formatDateTime($o->getPaid()) : '<em>'.  t('Unpaid') ?></em></td>
+            <td><?= $o->getRefunded() ? $dh->formatDateTime($o->getRefunded()) : ''?></td>
 			<td><?=Price::format($o->getSubTotal())?></td>
 			<td><?=Price::format($o->getShippingTotal())?></td>
 			<td>
